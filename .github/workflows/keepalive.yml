@@ -1,0 +1,24 @@
+# 集計の保存先（Supabase 無料プラン）は、1週間ほど使われないと停止する。
+# 停止を防ぐため、6時間ごとに問題ごとの人数を読むだけの問い合わせを送る。何も書き込まない。
+# 公開リポジトリでは、60日間更新がないと GitHub がこの定期実行を止める。
+# 止まったら Actions の画面で有効に戻すか、問題を足すなどリポジトリを更新する。
+name: keepalive
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 集計を読む
+        run: |
+          for i in 1 2; do
+            curl -fsS --retry 3 --max-time 30 -o /dev/null -X POST \
+              "https://wnwzqwasjghjzwzledgx.supabase.co/rest/v1/rpc/question_stats" \
+              -H "apikey: sb_publishable_iMAUVUWw_yuArGL6z-SJaA_04aDSap9" \
+              -H "Content-Type: application/json" -d '{}'
+            sleep 20
+          done
