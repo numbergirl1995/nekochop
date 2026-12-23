@@ -140,12 +140,26 @@
     state.order.forEach(function (id) { revs[id] = BY_ID[id].rev; });
     store.set("session", { filter: state.filter, order: state.order, pos: state.pos, answers: state.answers, firsts: state.firsts, done: state.done, revs: revs });
   }
+  /* 途中から再開する。問題が差し替わったり増えたりしていたら、変わっていない問題の解答は残し、残りを後ろに並べる */
   function restore() {
     var s = store.get("session");
     if (!s || !Array.isArray(s.order) || !s.order.length || !s.revs) return false;
-    if (s.order.length !== pool(s.filter).length) return false;      // 問題が増減したら最初から
-    if (!s.order.every(function (id) { return BY_ID[id] && BY_ID[id].rev === s.revs[id]; })) return false;
-    state = { filter: s.filter, order: s.order, pos: Math.min(s.pos | 0, s.order.length - 1), answers: s.answers || {}, firsts: s.firsts || {}, done: !!s.done };
+    var ids = pool(s.filter).map(function (it) { return it.id; }), old = s.answers || {}, firsts = s.firsts || {};
+    if (!ids.length) return false;
+    function same(id) { return ids.indexOf(id) >= 0 && BY_ID[id].rev === s.revs[id]; }
+    if (s.order.length === ids.length && s.order.every(same)) {
+      state = { filter: s.filter, order: s.order, pos: Math.min(s.pos | 0, s.order.length - 1), answers: old, firsts: firsts, done: !!s.done };
+      return true;
+    }
+    if (s.done) return false;                  // 解き終わった後に変わっていたら、最初から
+    var kept = s.order.filter(function (id) { return same(id) && typeof old[id] === "number"; });
+    var open = s.order.filter(function (id) { return ids.indexOf(id) >= 0 && typeof old[id] !== "number"; });
+    var redo = s.order.filter(function (id) { return ids.indexOf(id) >= 0 && kept.indexOf(id) < 0 && open.indexOf(id) < 0; });
+    var added = shuffle(ids.filter(function (id) { return s.order.indexOf(id) < 0; }));
+    var next = { filter: s.filter, order: kept.concat(open, redo, added), pos: 0, answers: {}, firsts: {}, done: false };
+    kept.forEach(function (id) { next.answers[id] = old[id]; if (firsts[id]) next.firsts[id] = true; });
+    next.pos = Math.min(kept.length - (kept.indexOf(s.order[s.pos]) >= 0 ? 1 : 0), next.order.length - 1);
+    state = next;
     return true;
   }
 
