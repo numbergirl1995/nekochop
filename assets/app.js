@@ -212,7 +212,7 @@
 
   function questionHtml(it, n, total, chosen) {
     var answered = typeof chosen === "number", h = [];
-    h.push('<article class="card"><p class="stem">' + esc(it.stem) + '</p><p class="ask">' + esc(it.question) + '</p><ul class="opts">');
+    h.push('<article class="card">' + (it.stem ? '<p class="stem">' + esc(it.stem) + '</p>' : '') + '<p class="ask">' + esc(it.question) + '</p><ul class="opts">');
     it.options.forEach(function (o, i) {
       var cls = "opt", mark = "";
       if (answered && i === it.answer) { cls += " is-correct"; mark = '<span class="m">正答</span>'; }
