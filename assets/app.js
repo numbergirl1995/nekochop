@@ -5,8 +5,13 @@
   var app = document.getElementById("app");
   var filterEl = document.getElementById("domain-filter");
   var progressEl = document.getElementById("progress");
+  /* 端末に前の index.html が残っている間は、この2つがない。そのときは一覧を出さず、問題だけで動かす */
+  var tabsEl = document.getElementById("tabs") || document.createElement("nav");
+  var backEl = document.getElementById("back-top") || document.createElement("button");
   var ITEMS = [], BY_ID = {};
-  var state = { filter: "all", order: [], pos: 0, answers: {}, firsts: {}, done: false };
+  var main = { filter: "all", order: [], pos: 0, answers: {}, firsts: {}, done: false };
+  var state = main;           // 解いている回。ふだんは main、間違えた問題を解き直している間だけ別の回になる
+  var view = { name: "quiz" };   // quiz 問題 | done 解いた問題 | wrong 間違えた問題 | detail 読み返し | redo 解き直し
   var stats = {};             // 問題ID → { n, correct } | "wait" | "fail"
 
   /* ---- 小さな道具 ---- */
@@ -33,6 +38,10 @@
       memory[k] = v;
       try { localStorage.setItem("nekochop." + k, JSON.stringify(v)); } catch (e) {}
     }
+  };
+  var temp = {                // 開いている画面の覚え書き。読み込み直しても同じ画面に戻るため。閉じれば消える
+    get: function (k) { try { return JSON.parse(sessionStorage.getItem("nekochop." + k)); } catch (e) { return null; } },
+    set: function (k, v) { try { sessionStorage.setItem("nekochop." + k, JSON.stringify(v)); } catch (e) {} }
   };
   function uuid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -110,15 +119,40 @@
       stats[it.id] = t; paintRates(it); flush();
     }, function () { stats[it.id] = "fail"; paintRates(it); });
   }
-  function loadAll() {
+  function loadAll(ids) {
     if (!backend) return Promise.resolve();
     return backend.all().then(function (rows) {
       var by = {};
       rows.forEach(function (r) { (by[r.q + "|" + r.rev] = by[r.q + "|" + r.rev] || {})[r.c] = r.n; });
-      state.order.forEach(function (id) {
+      ids.forEach(function (id) {
         stats[id] = tallyCounts(BY_ID[id], by[key(BY_ID[id])] || {});
       });
     });
+  }
+
+  /* ---- 復習 ---- */
+  /* 直近の解答。{ "問題ID|版": 選択肢 } を、解いた順に端末の中だけに残す。集計に送るのは first のほうで、これは送らない */
+  function remember(it, choice) {
+    var last = store.get("last") || {};
+    delete last[key(it)]; last[key(it)] = choice;      // 入れ直して、いちばん新しい位置に置く
+    store.set("last", last);
+  }
+  function seedLast() {                    // この機能ができる前に解いた分は、最初の解答と、残っている回から起こす
+    if (store.get("last")) return;
+    var last = Object.assign({}, store.get("first") || {}), s = store.get("session");
+    if (s && s.revs && s.answers) (s.order || []).forEach(function (id) {
+      var k = id + "|" + s.revs[id];
+      if (typeof s.answers[id] === "number") { delete last[k]; last[k] = s.answers[id]; }
+    });
+    store.set("last", last);
+  }
+  /* 今ある問題のうち解いたもの。新しい順。版が変わった問題の古い解答は出さない */
+  function solved(name, filter) {
+    var last = store.get("last") || {}, by = {};
+    ITEMS.forEach(function (it) { by[key(it)] = it; });
+    return Object.keys(last).reverse().filter(function (k) { return by[k] && typeof last[k] === "number"; })
+      .map(function (k) { return { it: by[k], choice: last[k] }; })
+      .filter(function (x) { return (name !== "wrong" || !isCorrect(x.it, x.choice)) && (!filter || filter === "all" || domainLabel(x.it) === filter); });
   }
 
   /* ---- 採点 ---- */
@@ -132,13 +166,14 @@
   }
   function pool(filter) { return ITEMS.filter(function (it) { return filter === "all" || domainLabel(it) === filter; }); }
   function newSession(filter) {
-    state = { filter: filter, order: shuffle(pool(filter).map(function (it) { return it.id; })), pos: 0, answers: {}, firsts: {}, done: false };
+    state = main = { filter: filter, order: shuffle(pool(filter).map(function (it) { return it.id; })), pos: 0, answers: {}, firsts: {}, done: false };
     stats = {};
   }
   function save() {
     var revs = {};
     state.order.forEach(function (id) { revs[id] = BY_ID[id].rev; });
-    store.set("session", { filter: state.filter, order: state.order, pos: state.pos, answers: state.answers, firsts: state.firsts, done: state.done, revs: revs });
+    (state === main ? store : temp).set(state === main ? "session" : "redo",
+      { filter: state.filter, order: state.order, pos: state.pos, answers: state.answers, firsts: state.firsts, done: state.done, revs: revs });
   }
   /* 途中から再開する。問題が差し替わったり増えたりしていたら、変わっていない問題の解答は残し、残りを後ろに並べる */
   function restore() {
@@ -148,7 +183,7 @@
     if (!ids.length) return false;
     function same(id) { return ids.indexOf(id) >= 0 && BY_ID[id].rev === s.revs[id]; }
     if (s.order.length === ids.length && s.order.every(same)) {
-      state = { filter: s.filter, order: s.order, pos: Math.min(s.pos | 0, s.order.length - 1), answers: old, firsts: firsts, done: !!s.done };
+      state = main = { filter: s.filter, order: s.order, pos: Math.min(s.pos | 0, s.order.length - 1), answers: old, firsts: firsts, done: !!s.done };
       return true;
     }
     if (s.done) return false;                  // 解き終わった後に変わっていたら、最初から
@@ -159,8 +194,20 @@
     var next = { filter: s.filter, order: kept.concat(open, redo, added), pos: 0, answers: {}, firsts: {}, done: false };
     kept.forEach(function (id) { next.answers[id] = old[id]; if (firsts[id]) next.firsts[id] = true; });
     next.pos = Math.min(kept.length - (kept.indexOf(s.order[s.pos]) >= 0 ? 1 : 0), next.order.length - 1);
-    state = next;
+    state = main = next;
     return true;
+  }
+  /* 読み込み直したときに、見ていた画面へ戻る。戻れないときは問題の画面のまま */
+  function restoreView() {
+    var v = temp.get("view"), s = temp.get("redo");
+    if (!v || !v.name || v.name === "quiz") return;
+    if (v.name === "redo") {
+      if (!s || !s.revs || !(s.order || []).length || !s.order.every(function (id) { return BY_ID[id] && BY_ID[id].rev === s.revs[id]; })) return;
+      state = { filter: s.filter, order: s.order, pos: s.pos | 0, answers: s.answers || {}, firsts: {}, done: !!s.done };
+    } else if (v.name === "detail") {
+      if (!solved().some(function (x) { return x.it.id === v.id; })) return;
+    } else if (!solved(v.name).length) return;
+    view = v;
   }
 
   /* ---- 画面 ---- */
@@ -210,7 +257,7 @@
   }
   function li(t) { return '<li>' + esc(t) + '</li>'; }
 
-  function questionHtml(it, n, total, chosen) {
+  function questionHtml(it, chosen, button) {
     var answered = typeof chosen === "number", h = [];
     h.push('<article class="card">' + (it.stem ? '<p class="stem">' + esc(it.stem) + '</p>' : '') + '<p class="ask">' + esc(it.question) + '</p><ul class="opts">');
     it.options.forEach(function (o, i) {
@@ -233,7 +280,7 @@
       h.push('<div><h2>要点</h2><ul>' + e.points.map(li).join("") + '</ul>' + (e.note ? '<p class="note">補足：' + esc(e.note) + '</p>' : '') + '</div>');
       h.push('<details class="refs"><summary>文献</summary><ol>' + e.refs.map(refHtml).join("") + '</ol></details>');
       h.push('<p class="meta">' + esc(it.id) + '　' + esc(domainLabel(it)) + '</p></section>');
-      h.push('<button type="button" class="btn" id="next-btn">' + (n < total ? '次へ' : '結果') + '</button>');
+      h.push(button);
     }
     h.push('</article>');
     return h.join("");
@@ -258,19 +305,64 @@
         '<span class="all">' + (s && s.n ? 'みんな ' + pct(s.correct, s.n) + '%（' + people(s.n) + '）　' : '') +
         (typeof it.predictedPct === "number" ? 'AIの予想 ' + it.predictedPct + '%' : '') + (it.status === "要確認" ? '　要確認' : '') + '</span></span></li>');
     });
-    h.push('</ul><button type="button" class="btn" id="retry-btn">もう一度</button></article>');
+    h.push('</ul>' + (state === main ? btn("retry-btn", "もう一度") : btn("back-btn", "一覧へ")) + '</article>');
     return h.join("");
+  }
+  function btn(id, label) { return '<button type="button" class="btn" id="' + id + '">' + label + '</button>'; }
+
+  /* 一覧には設問の書き出しだけを出す。テーマは答えの手がかりになるので出さない */
+  function listHtml(rows) {
+    return '<section class="card">' + (view.name === "wrong" ? btn("redo-btn", "解き直す") : '') + '<ul class="review rows">' + rows.map(function (x) {
+      var ok = isCorrect(x.it, x.choice);
+      return '<li><button type="button" class="row" data-open="' + esc(x.it.id) + '"><span class="mark ' + (ok ? 'ok' : 'ng') + '" role="img" aria-label="' + (ok ? '正解' : '不正解') + '">' + (ok ? '○' : '×') +
+        '</span><span class="body"><span class="q">' + esc(x.it.stem || x.it.question) + '</span><span class="all">' + esc(domainLabel(x.it)) + '</span></span></button></li>';
+    }).join("") + '</ul></section>';
+  }
+  function fillFilter(items, value) {
+    var names = [];
+    items.slice().sort(function (a, b) { return a.domain - b.domain; }).forEach(function (it) { if (names.indexOf(domainLabel(it)) < 0) names.push(domainLabel(it)); });
+    filterEl.innerHTML = '<option value="all">すべて</option>' + names.map(function (n) {
+      return '<option value="' + esc(n) + '">' + esc(n) + '</option>';
+    }).join("");
+    filterEl.value = names.indexOf(value) >= 0 ? value : "all";
+    return filterEl.value;
+  }
+  function paintTabs() {                   // 1問も解いていない人には出さない
+    var on = view.from || view.name, wrong = solved("wrong").length, all = solved().length;
+    tabsEl.hidden = !all;
+    tabsEl.innerHTML = [["quiz", "問題", ""], ["done", "解いた問題", all], ["wrong", "間違えた問題", wrong]].map(function (t) {
+      return '<button type="button" data-tab="' + t[0] + '"' + (t[0] === on ? ' aria-current="page"' : '') + (t[0] === "wrong" && !wrong ? ' disabled' : '') + '>' +
+        t[1] + (t[2] === "" ? '' : ' <span>' + t[2] + '</span>') + '</button>';
+    }).join("");
   }
 
   function render() {
+    var inside = !!view.from;              // 一覧から開いた画面。分野の代わりに、一覧へ戻るボタンを出す
+    paintTabs();
+    filterEl.hidden = inside; backEl.hidden = !inside;
+    if (view.name === "done" || view.name === "wrong") {
+      var every = solved(view.name), rows;
+      view.filter = fillFilter(every.map(function (x) { return x.it; }), view.filter);
+      rows = solved(view.name, view.filter);
+      app.innerHTML = listHtml(rows);
+      progressEl.textContent = rows.length + "問" + (view.name === "done" ? "　正答率 " + pct(rows.filter(function (x) { return isCorrect(x.it, x.choice); }).length, rows.length) + "%" : "");
+    } else if (view.name === "detail") {
+      var one = solved().filter(function (x) { return x.it.id === view.id; })[0];
+      app.innerHTML = questionHtml(one.it, one.choice, btn("back-btn", "一覧へ"));
+      progressEl.textContent = "";
+      paintBars(app);
+    } else renderRun();
+    temp.set("view", view);
+  }
+  function renderRun() {
     var total = state.order.length, t = tally();
-    filterEl.value = state.filter;
+    if (state === main) fillFilter(ITEMS, state.filter);
     if (state.done) {
       app.innerHTML = resultHtml();
       progressEl.textContent = "";
     } else {
       var id = state.order[state.pos];
-      app.innerHTML = questionHtml(BY_ID[id], state.pos + 1, total, state.answers[id]);
+      app.innerHTML = questionHtml(BY_ID[id], state.answers[id], btn("next-btn", state.pos + 1 < total ? "次へ" : "結果"));
       progressEl.textContent = (state.pos + 1) + " / " + total + (t.answered ? "　正答率 " + pct(t.correct, t.answered) + "%" : "");
     }
     paintBars(app);
@@ -281,9 +373,56 @@
     render();
     if (!backend) return;
     var mine = state;
-    loadAll().then(function () { mine.loading = false; }, function () { mine.loading = false; mine.failed = true; })
-      .then(function () { if (state === mine && state.done) render(); });
+    loadAll(state.order).then(function () { mine.loading = false; }, function () { mine.loading = false; mine.failed = true; })
+      .then(function () { if (state === mine && state.done && (view.name === "quiz" || view.name === "redo")) render(); });
   }
+  function resume() {                      // 今の回の続きを出す。解答済みの問題なら、人数も取り直す
+    if (state.done) { showResult(); return; }
+    var cur = BY_ID[state.order[state.pos]];
+    if (backend && typeof state.answers[cur.id] === "number" && !(stats[cur.id] && stats[cur.id].n)) record(cur, state.answers[cur.id]);
+    render();
+  }
+
+  /* ---- 画面の行き来 ---- */
+  function go(name) {
+    state = main; view = { name: name };
+    if (name === "quiz") resume(); else render();
+    window.scrollTo(0, 0);
+  }
+  function enter(next) {                   // 一覧から中へ。端末の「戻る」でも一覧に戻れるようにする
+    next.from = view.name; next.filter = view.filter; next.y = window.pageYOffset || 0;
+    view = next;
+    try { history.pushState({ nekochop: 1 }, ""); } catch (e) {}
+  }
+  function showDetail() {
+    var it = BY_ID[view.id];
+    if (backend && !(stats[it.id] && stats[it.id].n)) {
+      stats[it.id] = "wait";
+      loadAll([it.id]).catch(function () { stats[it.id] = "fail"; }).then(function () { paintRates(it); });
+    }
+    render();
+  }
+  function toList() {
+    var y = view.y || 0, name = view.from;
+    if (!solved(name).length) { name = "done"; y = 0; }
+    state = main; view = { name: name, filter: view.filter };
+    render(); window.scrollTo(0, y);
+  }
+  function leave() {
+    var v = view;
+    if (!history.state || !history.state.nekochop) { toList(); return; }
+    history.back();
+    setTimeout(function () { if (view === v) toList(); }, 400);     // 「戻る」が効かない場所で開かれているとき
+  }
+  window.addEventListener("popstate", function () { if (view.from) toList(); });
+  backEl.addEventListener("click", leave);
+  tabsEl.addEventListener("click", function (ev) {
+    var b = ev.target.closest("button");
+    if (!b || b.disabled) return;
+    go(b.getAttribute("data-tab"));
+    var now = tabsEl.querySelector("[aria-current]");
+    if (now) now.focus({ preventScroll: true });
+  });
 
   app.addEventListener("click", function (ev) {
     var b = ev.target.closest("button");
@@ -292,6 +431,7 @@
       var it = BY_ID[state.order[state.pos]], c = Number(b.getAttribute("data-choice"));
       if (typeof state.answers[it.id] === "number") return;
       state.answers[it.id] = c;
+      remember(it, c);
       record(it, c);
       render();
       var v = document.getElementById("verdict"), o = app.querySelector('[data-choice="' + c + '"]');
@@ -302,25 +442,34 @@
       window.scrollTo(0, 0);
     } else if (b.id === "retry-btn") {
       newSession(state.filter); render(); window.scrollTo(0, 0);
-    }
+    } else if (b.hasAttribute("data-open")) {
+      enter({ name: "detail", id: b.getAttribute("data-open") }); showDetail(); window.scrollTo(0, 0);
+    } else if (b.id === "redo-btn") {
+      var ids = solved("wrong", view.filter).map(function (x) { return x.it.id; });
+      enter({ name: "redo" });
+      state = { filter: view.filter, order: shuffle(ids), pos: 0, answers: {}, firsts: {}, done: false };
+      render(); window.scrollTo(0, 0);
+    } else if (b.id === "back-btn") leave();
   });
-  filterEl.addEventListener("change", function () { newSession(filterEl.value); render(); });
+  filterEl.addEventListener("change", function () {
+    if (view.name === "quiz") newSession(filterEl.value); else view.filter = filterEl.value;   // 一覧では絞り込むだけ。解いている回は変えない
+    render();
+  });
 
   function start(items) {
     ITEMS = items; BY_ID = {};
     ITEMS.forEach(function (it) { it.rev = revOf(it); BY_ID[it.id] = it; });
-    var names = [];
-    ITEMS.slice().sort(function (a, b) { return a.domain - b.domain; }).forEach(function (it) { if (names.indexOf(domainLabel(it)) < 0) names.push(domainLabel(it)); });
-    filterEl.innerHTML = '<option value="all">すべて</option>' + names.map(function (n) {
-      return '<option value="' + esc(n) + '">' + esc(n) + '</option>';
-    }).join("");
+    seedLast();
     if (!restore()) newSession("all");
-    if (state.done) { showResult(); return; }
-    var cur = BY_ID[state.order[state.pos]];
-    if (backend && typeof state.answers[cur.id] === "number") record(cur, state.answers[cur.id]);
-    render();
+    save();
+    restoreView();
+    if (view.name === "detail") showDetail(); else if (view.name === "quiz" || view.name === "redo") resume(); else render();
     flush();
   }
+  /* ホーム画面に追加して開いたときは、端末の空きが減っても記録を消さないよう頼む（確認の画面が出る端末があるので、ふだんは頼まない） */
+  var alone = navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  if (alone && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+
   fetch("data/questions.json", { cache: "no-cache" }).then(function (r) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();

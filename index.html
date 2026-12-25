@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ねこちょっぷ</title>
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -14,8 +16,10 @@
   <h1>ねこちょっぷ</h1>
   <img class="cat" src="assets/neko-chop.svg" width="400" height="340" alt="猫">
 </header>
+<nav class="tabs" id="tabs" hidden></nav>
 <div class="bar">
   <select id="domain-filter" aria-label="分野"></select>
+  <button type="button" class="back" id="back-top" hidden>一覧</button>
   <p class="progress" id="progress" aria-live="polite"></p>
 </div>
 <main id="app"></main>
