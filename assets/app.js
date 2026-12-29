@@ -73,7 +73,10 @@
       submit: function (q, rev, choice, device) {
         return rpc("submit_answer", { p_question_id: q, p_rev: rev, p_choice: choice, p_device: device });
       },
-      all: function () { return rpc("question_stats", {}); }
+      all: function () { return rpc("question_stats", {}); },
+      save: function (id, data, n) { return rpc("save_record", { p_id: id, p_data: data, p_n: n }); },
+      load: function (id) { return rpc("load_record", { p_id: id }); },
+      drop: function (id) { return rpc("drop_record", { p_id: id }); }
     };
   }
   var backend = window.NEKO_BACKEND || supabaseBackend(window.NEKO_CONFIG);
@@ -90,7 +93,7 @@
     var first = store.get("first") || {};
     return backend.submit(it.id, it.rev, first[key(it)], device).then(function (r) {
       var sent = store.get("sent") || {};
-      sent[key(it)] = 1; store.set("sent", sent);
+      sent[key(it)] = 1; store.set("sent", sent); later();
       return tallyCounts(it, r.counts || {});
     });
   }
@@ -108,6 +111,10 @@
     if (!(key(it) in first)) { first[key(it)] = choice; store.set("first", first); }
     if (!backend) return;
     stats[it.id] = "wait";
+    if (kept() && (store.get("sent") || {})[key(it)]) {      // ほかの端末から送った解答は、送り直さずに人数だけ見る
+      loadAll([it.id]).then(function () { paintRates(it); paintWho(it); }, function () { stats[it.id] = "fail"; paintRates(it); });
+      return;
+    }
     send(it).then(function (t) {
       stats[it.id] = t; paintRates(it); paintWho(it); flush();
     }, function () { stats[it.id] = "fail"; paintRates(it); });
@@ -127,6 +134,7 @@
     var last = store.get("last") || {};
     delete last[key(it)]; last[key(it)] = choice;      // 入れ直して、いちばん新しい位置に置く
     store.set("last", last);
+    var at = store.get("at") || {}; at[key(it)] = Date.now(); store.set("at", at);
   }
   function seedLast() {                    // 前の画面で解いた分は、最初の解答と、残っている回から起こす
     if (store.get("last")) return;
@@ -345,8 +353,8 @@
   }
   function reviewHtml() {
     var all = solved(), wrong = solved(true), only = view.f !== "all" && wrong.length;
-    if (!all.length) return bar() + '<h2>復習</h2><p class="none">まだ解いていません。</p>' + act("data-any", SET + "問解く");
-    return bar() + '<h2>復習</h2>' +
+    if (!all.length) return bar() + '<h2>復習</h2><p class="none">まだ解いていません。</p>' + act("data-any", SET + "問解く") + keepLink();
+    return bar('<strong>ねこちょっぷ</strong>' + keepLink()) + '<h2>復習</h2>' +
       '<section class="rates" id="total" aria-label="正答率">' + totalHtml() + '</section>' +
       (wrong.length ? act("data-redo", "間違えた問題を解く") : "") +
       '<div class="tabs">' + tab("wrong", "間違い", wrong.length, only) + tab("all", "解いた問題", all.length, !only) + '</div><ul class="rows">' + rowsHtml(only ? wrong : all) + '</ul>';
@@ -506,6 +514,7 @@
       s.a[it.id] = { c: c, o: ok ? 1 : 0 }; store.set("set", s);
     }
     remember(it, c); record(it, c);
+    later();
     if (view.rock) strike(it, ok); else if (ok && ROCKS.indexOf(it) < 0) stack(it);
     replace({ v: "ask", id: view.id, q: view.q, c: c, solo: view.solo, rock: view.rock });
     var k = $(".koma,.rk");
@@ -527,6 +536,154 @@
   function doneItems() { return set4().ids.map(function (id) { return BY_ID[id]; }); }
   function doneRates() { var s = set4(); return rateRow("me", "あなた", "", pct(s.ids.filter(function (id) { return s.a[id].o; }).length, s.ids.length)) + groupRows(doneItems()); }
 
+  /* ---- 記録を残す ---- */
+  /* 12文字のコードを作ると、解いた記録を暗号にしてサーバーに預ける。預けた記録は、同じコードを入れた端末で呼び戻せる。
+     鍵はコードから端末の中で作り、サーバーには渡さない。サーバーにあるのは、読めない文字の並びと、最後に使った日だけ。
+     コードを作らなければ、今までどおり端末の中だけに残る。
+     store の keep: { c: コード, n: 預けた記録の版 }、at: { "問題ID|版": 最後に解いた時刻 } */
+  var ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ", WEB = window.crypto && crypto.subtle && window.TextEncoder;
+  var keep = { on: function () { return !!(backend && backend.save && WEB); }, say: "", was: null, run: null, more: false, timer: 0 };
+  function kept() { var k = store.get("keep"); return k && k.c ? k : null; }
+  function newCode() { return Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(12)), function (x) { return ABC[x & 31]; }).join(""); }
+  function readCode(s) {                   // 小文字、全角、区切りの違い、OとI、Lの見間違いは直して読む
+    s = String(s).normalize("NFKC").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+    return s.length === 12 && s.split("").every(function (x) { return ABC.indexOf(x) >= 0; }) ? s : "";
+  }
+  function showCode(c) { return c.match(/.{4}/g).join("-"); }
+  function keysOf(c) {                     // コードから、預ける場所の名前と、暗号の鍵を作る
+    if (keep.was && keep.was.c === c) return keep.was.p;
+    var t = new TextEncoder(), p = crypto.subtle.importKey("raw", t.encode(c), "PBKDF2", false, ["deriveBits"]).then(function (k) {
+      return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: t.encode("nekochop.record.1"), iterations: 100000 }, k, 384);
+    }).then(function (b) {
+      b = new Uint8Array(b);
+      return crypto.subtle.importKey("raw", b.slice(16), "AES-GCM", false, ["encrypt", "decrypt"]).then(function (k) {
+        return { id: Array.prototype.map.call(b.slice(0, 16), function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""), key: k };
+      });
+    });
+    keep.was = { c: c, p: p };
+    return p;
+  }
+  function seal(k, text) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k.key, new TextEncoder().encode(text)).then(function (b) {
+      var a = new Uint8Array(12 + b.byteLength), s = ""; a.set(iv); a.set(new Uint8Array(b), 12);
+      for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+      return btoa(s);
+    });
+  }
+  function unseal(k, data) {
+    var a = Uint8Array.from(atob(data), function (x) { return x.charCodeAt(0); });
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: a.slice(0, 12) }, k.key, a.slice(12)).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); });
+  }
+  /* 預ける中身。q は { "問題ID|版": [最初の解答, 直近の解答, 最後に解いた時刻, 集計に送ったか, 正解したことがあるか] } を、解いた順に並べたもの */
+  function bundle() {
+    var f = store.get("first") || {}, l = store.get("last") || {}, t = store.get("at") || {}, s = store.get("sent") || {}, b = book(), q = {};
+    Object.keys(l).concat(Object.keys(f)).forEach(function (k) { if (!q[k]) q[k] = [k in f ? f[k] : null, k in l ? l[k] : null, t[k] || 0, s[k] ? 1 : 0, b.got[k] ? 1 : 0]; });
+    return { v: 1, d: device, q: q, r: b.r, o: b.old };
+  }
+  /* 預けてあった記録を、この端末の記録に足す。直近の解答は新しいほう、最初の解答は預けてあったほうをとる。何度足しても同じになる */
+  function merge(m) {
+    var b = book(), mine = bundle().q, all = {}, f = {}, l = {}, t = {}, s = {};
+    Object.keys(m.q).concat(Object.keys(mine)).forEach(function (k) {
+      if (all[k]) return;
+      var x = m.q[k], y = mine[k], z = x && y ? y[2] > x[2] && y[1] !== null ? y : x : x || y, w = x && y ? z === x ? y : x : z;
+      all[k] = [x && x[0] !== null ? x[0] : y ? y[0] : null, z[1] === null ? w[1] : z[1], Math.max(z[2], w[2]), z[3] || w[3], z[4] || w[4]];
+    });
+    Object.keys(all).map(function (k, i) { return [all[k][2], i, k]; }).sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; }).forEach(function (x) {
+      var k = x[2], a = all[k];
+      if (a[0] !== null) f[k] = a[0];
+      if (a[1] !== null) l[k] = a[1];
+      if (a[2]) t[k] = a[2];
+      if (a[3]) s[k] = 1;
+      if (a[4]) b.got[k] = 1;
+    });
+    Object.keys(m.r || {}).forEach(function (k) {
+      var x = m.r[k], y = b.r[k] || { k: 0, t: 0 }, z = { k: Math.max(x.k, y.k), t: Math.max(x.t, y.t) };
+      if (x.b || y.b) z.b = 1;
+      b.r[k] = z;
+    });
+    b.old = Math.max(b.old, m.o || 0);
+    store.set("first", f); store.set("last", l); store.set("at", t); store.set("sent", s); store.set("rock", b);
+    device = m.d; store.set("device", device);          // 端末の番号もそろえ、同じ解答を2人分に数えない
+  }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function forget() { store.set("keep", null); keep.was = null; }
+  function tell(s) { keep.say = s; var e = $("#keep-say"); if (e) e.textContent = s; }
+  /* 預ける。ほかの端末が先に預けていたら、その記録を足してからもう一度預ける */
+  function push(k, tries) {
+    var me = kept(); if (!me) return Promise.resolve();
+    return seal(k, JSON.stringify(bundle())).then(function (d) { return backend.save(k.id, d, me.n); }).then(function (r) {
+      if (!kept() || kept().c !== me.c) return;
+      if (r.ok) { store.set("keep", { c: me.c, n: r.n }); return; }
+      if (!r.data) { forget(); throw new Error("gone"); }
+      return unseal(k, r.data).then(function (m) { merge(m); store.set("keep", { c: me.c, n: r.n }); if (!tries) throw new Error("busy"); return push(k, tries - 1); });
+    });
+  }
+  /* 合わせる。pull なら先に取りにいく。続けて頼まれたら、終わってからもう1回だけ */
+  function sync(pull) {
+    var me = kept(); if (!me || !keep.on()) return Promise.resolve();
+    clearTimeout(keep.timer); keep.timer = 0;
+    if (keep.run) { keep.more = true; return keep.run; }
+    return keep.run = keysOf(me.c).then(function (k) {
+      if (!pull || !me.n) return push(k, 3);              // まだ一度も預けられていないときは、取りにいかずに預ける
+      return backend.load(k.id).then(function (r) {
+        if (!r) { forget(); throw new Error("gone"); }
+        return unseal(k, r.data).then(function (m) {
+          var before = JSON.stringify(bundle());
+          merge(m); store.set("keep", { c: me.c, n: r.n });
+          if (JSON.stringify(bundle()) !== before && ["ask", "read", "done", "find", "keep"].indexOf(view.v) < 0) render();
+          if (!same(bundle(), m)) return push(k, 3);
+        });
+      });
+    }).then(function () { tell("保存しました"); }, function (e) { tell(e.message === "gone" ? "この記録は消してあります" : "つながりません"); if (e.message === "gone" && view.v === "keep") render(); })
+      .then(function () { keep.run = null; if (keep.more) { keep.more = false; return sync(); } });
+  }
+  function later() { if (kept()) { clearTimeout(keep.timer); keep.timer = setTimeout(function () { sync(); }, 1200); } }
+  function makeCode() { store.set("keep", { c: newCode(), n: 0 }); tell("保存しています"); replace({ v: "keep" }); return sync(); }
+  function callBack(s) {                   // コードを入れて呼び戻す
+    var c = readCode(s), k;
+    if (!c) { tell("コードを確かめてください"); return Promise.resolve(); }
+    tell("探しています");
+    return keysOf(c).then(function (x) { k = x; return backend.load(k.id); }).then(function (r) {
+      if (!r) { tell("見つかりません"); return; }
+      return unseal(k, r.data).then(function (m) {
+        merge(m); store.set("keep", { c: c, n: r.n });
+        if (view.v === "keep") replace({ v: "keep" });
+        return sync().then(function () { tell(solved().length + "問を呼び戻しました"); });
+      });
+    }).catch(function () { tell("つながりません"); });
+  }
+  function dropKept() {                    // 預けた記録を消す。この端末の記録は残る
+    var me = kept(); tell("消しています");
+    return keysOf(me.c).then(function (k) { return backend.drop(k.id); }).then(function () { forget(); keep.say = "預けた記録を消しました"; render(); }, function () { tell("つながりません"); });
+  }
+  function wipeHere() {                    // この端末から記録を消す。預けた記録は残る。先に最後の分を預ける
+    tell("消しています");
+    return sync().then(function () {
+      if (keep.say !== "保存しました") { tell("つながらないので、まだ消していません"); return; }
+      ["first", "last", "at", "sent", "rock", "set", "session"].forEach(function (k) { store.set(k, null); });
+      device = uuid(); store.set("device", device); forget(); seedLast(); keep.say = "この端末から消しました"; render();
+    });
+  }
+  function keepLink() { return keep.on() ? '<button type="button" class="sub" data-keep>' + (kept() ? "記録のコード" : solved().length ? "記録を残す" : "記録を呼び戻す") + '</button>' : ""; }
+  function sure(n, label) { return '<button type="button" class="sub" data-' + n + '>' + label + '</button>'; }
+  function keepHtml() {
+    var me = kept(), say = '<p class="ksay" id="keep-say" role="status">' + esc(keep.say) + '</p>';
+    if (me) return bar() + '<h2>記録のコード</h2><p class="code" id="code">' + showCode(me.c) + '</p>' + act("data-copy", "コピー") + say +
+      '<p class="none">メモに残してください。なくすと呼び戻せません。</p>' + sure("wipe", "この端末から記録を消す") + sure("drop", "預けた記録を消す");
+    return bar() + '<h2>記録を残す</h2><p class="none">端末の記録が消えても、別の端末でも、コードで呼び戻せます。記録は暗号にして預かります。</p>' + act("data-make", "コードを作る") +
+      '<form id="call"><label for="code-in">コードがある</label><div class="call"><input id="code-in" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX"><button type="submit">呼び戻す</button></div></form>' + say;
+  }
+  function keepClick(has, b) {
+    if (has("make")) makeCode();
+    else if (has("copy")) {
+      var t = showCode(kept().c), miss = function () { try { getSelection().selectAllChildren($("#code")); } catch (e) {} tell("長押しでコピーしてください"); };
+      try { navigator.clipboard.writeText(t).then(function () { tell("コピーしました"); }, miss); } catch (e) { miss(); }
+    }
+    else if (!b.hasAttribute("data-sure")) { b.setAttribute("data-sure", ""); b.textContent = "本当に消す"; }      // 2回押したら消す
+    else if (has("drop")) dropKept(); else wipeHere();
+  }
+
   /* ---- 画面の行き来。今の画面は history に入れておくので、端末の「戻る」でも、読み込み直しても続きから ---- */
   var depth = 0;
   function valid(v) {
@@ -534,6 +691,7 @@
     if (v.v === "ask") return !!BY_ID[v.id] && (typeof v.c !== "number" || (v.c < BY_ID[v.id].options.length && lastOf(BY_ID[v.id]) !== null));
     if (v.v === "read") return !!BY_ID[v.id] && lastOf(BY_ID[v.id]) !== null;
     if (v.v === "done") return !!set4() && !open4(set4()).length;
+    if (v.v === "keep") return keep.on();
     return ["home", "new", "review", "find"].concat(ROCKS.length ? "rocks" : []).indexOf(v.v) >= 0;
   }
   var trail = [], dead = false;           // history が使えない場所では、trail だけで戻る
@@ -557,7 +715,7 @@
     var it = BY_ID[view.id];
     document.body.className = "v-" + view.v;
     if (view.v === "home") { app.innerHTML = homeHtml(); homeReady(); return; }
-    app.innerHTML = '<div id="view">' + (view.v === "new" ? newHtml() : view.v === "review" ? reviewHtml() : view.v === "find" ? findHtml() : view.v === "done" ? doneHtml() : view.v === "rocks" ? rocksHtml() : questionHtml(it, view.v === "read" ? lastOf(it) : view.c, view.v === "read")) + '</div>';
+    app.innerHTML = '<div id="view">' + (view.v === "new" ? newHtml() : view.v === "review" ? reviewHtml() : view.v === "find" ? findHtml() : view.v === "done" ? doneHtml() : view.v === "rocks" ? rocksHtml() : view.v === "keep" ? keepHtml() : questionHtml(it, view.v === "read" ? lastOf(it) : view.c, view.v === "read")) + '</div>';
     if (view.v === "find") paintFind();
     if ($("[data-who]") && typeof view.c !== "number") fillWho();
     if (view.v === "review" && $("#total")) fillGroup(solved(), "#total", totalHtml);
@@ -584,6 +742,8 @@
     if (b.id === "back") back();
     else if (b.id === "cat") pow();
     else if (has("rocks")) open({ v: "rocks" });
+    else if (has("keep")) { keep.say = ""; open({ v: "keep" }); }
+    else if (has("make") || has("copy") || has("wipe") || has("drop")) keepClick(has, b);
     else if (has("hit")) { var r1 = rocks().filter(function (r) { return r.it.id === get("hit"); })[0]; open({ v: "ask", id: get("hit"), solo: 1, rock: { k: r1.k } }); }
     else if (has("go")) zoom(b).then(function () { if (view === v) open({ v: get("go") }); });
     else if (has("cont")) open({ v: "ask", id: open4(set4())[0], q: ids4(fresh()) });
@@ -608,6 +768,8 @@
     else if (has("field")) { view.f = view.f === get("field") ? "" : get("field"); put("replaceState"); each("[data-field]", function (x) { x.setAttribute("aria-pressed", x.getAttribute("data-field") === view.f); }); paintFind(); }
     else if (has("more")) { view.more = 1; view.q = $("#q").value; replace(view); }
   });
+  app.addEventListener("submit", function (ev) { ev.preventDefault(); if (ev.target.id === "call") callBack($("#code-in").value); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { if (keep.timer) sync(); } else if (kept() && Date.now() - (keep.last || 0) > 6e4) { keep.last = Date.now(); sync(true); } });
   app.addEventListener("input", function (ev) { if (ev.target.id === "q") { view.q = ev.target.value; put("replaceState"); paintFind(); } });
   addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || /INPUT|TEXTAREA/.test((e.target.tagName || ""))) return;
@@ -624,7 +786,7 @@
     if (s && valid(s.neko)) { view = s.neko; depth = s.d || 0; }
     put("replaceState");
     render();
-    flush();
+    if (kept() && keep.on()) { keep.last = Date.now(); sync(true).then(flush); } else flush();
   }
   /* ホーム画面に追加して開いたときは、端末の空きが減っても記録を消さないよう頼む（確認の画面が出る端末があるので、ふだんは頼まない） */
   var alone = navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
