@@ -138,10 +138,10 @@ input::-webkit-search-cancel-button{-webkit-appearance:none}
 
 /* 正答率 */
 .rates{border:3px solid var(--ink);padding:6px 16px;margin:0 0 18px;background:#fff}
-.rate{display:grid;grid-template-columns:minmax(98px,auto) 1fr 62px;align-items:center;gap:12px;min-height:44px}
+.rate{display:grid;grid-template-columns:minmax(98px,auto) 1fr 70px;align-items:center;gap:12px;min-height:44px}
 .rate+.rate{border-top:2px dotted var(--ink)}
 .rate-n{line-height:1.35;font-size:15px;font-weight:600}.rate-n span{display:inline-block;font-weight:400;font-size:14px}
-.rate-v{text-align:right;font:400 26px/1 var(--pop)}.rate-v small{font-size:15px;margin-left:1px}
+.rate-v{text-align:right;white-space:nowrap;font:400 26px/1 var(--pop)}.rate-v small{font-size:15px;margin-left:1px}
 .rate-w{grid-column:2/4;text-align:right;font-size:15px}
 .track{display:block;height:14px;border:2px solid var(--ink);background:#fff;overflow:hidden}
 .track i{display:block;width:0;height:100%;background:var(--ink);transition:width .5s cubic-bezier(.2,.8,.3,1)}
