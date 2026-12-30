@@ -253,11 +253,11 @@
     face: '<g class="c-face">' + part("eye") + part("pupil") + part("lid") + part("shut") + part("muzzle") + '</g>',
     table: part("table"), tofu: "", arm: part("arm"), sfx: part("posu") + part("spa") + part("arc"), kawara: part("kawara"), rock: part("rock"), bits: part("bits") };
   var WHOLE = ["tail", "body", "head", "face", "table", "tofu", "sfx", "arm"], TILES = ["tail", "body", "head", "face", "kawara", "sfx", "arm"], STONE = ["tail", "body", "head", "face", "rock", "bits", "sfx", "arm"];
-  /* 豆腐は左右の2切れを重ねて描く。切り口は、切れたときだけ見える */
+  /* 豆腐は左右の2切れを重ねて描く。切り口は、切れたときだけ見える。c-tw は切れる前の1丁で、合わせ目のすきまを隠す */
   var HALF = [["l", "-9,150 180.6,150 114.6,213 129,280 -9,280", "M114.6 213L136.6 192L147.4 241L125.4 262Z"], ["r", "180.6,150 260,150 260,280 129,280 114.6,213", "M136.6 192L114.6 213L125.4 262"]], count = 0;
   function tofu() {
     var id = "t" + (++count);
-    return '<g class="c-tofu">' + HALF.map(function (h) {
+    return '<g class="c-tofu"><g class="c-tw">' + CAT.tofu + '</g>' + HALF.map(function (h) {
       return '<clipPath id="' + id + h[0] + '"><polygon points="' + h[1] + '"/></clipPath><g class="c-' + h[0] + '"><g clip-path="url(#' + id + h[0] + ')">' + CAT.tofu + '</g><path class="c-edge" d="' + h[2] + '"/></g>';
     }).join("") + '</g>';
   }
@@ -285,7 +285,7 @@
   }, 4300);
 
   /* ---- 最初の画面 ---- */
-  /* コマ割り。縦長と横長で変える（ページ全体に対する%） */
+  /* コマ割り。縦長と横長で変える（ページ全体に対する%）。ボタンの箱もコマの大きさにする（読み上げは箱の真ん中を押すため） */
   var TALL = [[[0, 0], [100, 0], [100, 44], [0, 49]], [[53.4, 48.5], [100, 46.2], [100, 74], [50.4, 72.8]], [[0, 51.2], [51, 48.7], [48, 72.7], [0, 71.5]], [[48.4, 74.9], [100, 76.2], [100, 100], [51.4, 100]], [[0, 73.7], [46, 74.8], [49, 100], [0, 100]]];
   var WIDE = [[[41.4, 0], [100, 0], [100, 100], [45.4, 100]], [[0, 0], [39.8, 0], [40.7, 22.4], [0, 25.4]], [[0, 28.6], [40.8, 25.6], [41.7, 48.8], [0, 47.2]], [[0, 50.4], [41.9, 52], [42.8, 73.9], [0, 75.9]], [[0, 79.1], [42.9, 77.1], [43.8, 100], [0, 100]]];
   var shape = TALL, seen = false;
@@ -293,15 +293,15 @@
     if (view.v !== "home") return;
     shape = window.matchMedia && matchMedia("(min-width: 800px) and (orientation: landscape)").matches ? WIDE : TALL;
     each(".p", function (p) {
-      var s = shape[p.getAttribute("data-p")], x = s.map(function (a) { return a[0]; }), y = s.map(function (a) { return a[1]; }), l = Math.min.apply(0, x), t = Math.min.apply(0, y), i = p.querySelector(".in").style;
-      p.style.clipPath = "polygon(" + s.map(function (a) { return a[0] + "% " + a[1] + "%"; }).join(",") + ")";
-      i.left = l + "%"; i.top = t + "%"; i.width = Math.max.apply(0, x) - l + "%"; i.height = Math.max.apply(0, y) - t + "%";
+      var s = shape[p.getAttribute("data-p")], x = s.map(function (a) { return a[0]; }), y = s.map(function (a) { return a[1]; }), l = Math.min.apply(0, x), t = Math.min.apply(0, y), w = Math.max.apply(0, x) - l, h = Math.max.apply(0, y) - t, b = p.style;
+      b.left = l + "%"; b.top = t + "%"; b.width = w + "%"; b.height = h + "%";
+      b.clipPath = "polygon(" + s.map(function (a) { return (a[0] - l) / w * 100 + "% " + (a[1] - t) / h * 100 + "%"; }).join(",") + ")";
     });
     $(".frames").innerHTML = shape.map(function (s, i) { return '<polygon points="' + s.map(function (a) { return a.join(","); }).join(" ") + '" data-i="' + i + '"/>'; }).join("");
   }
   addEventListener("resize", cut);
   function panel(i, to, name, note, art) {
-    return '<button type="button" class="p ' + to + '" data-p="' + i + '" data-go="' + to.split(" ")[0] + '"><span class="in"><span class="art">' + art + '</span><span class="lb"><b>' + name + '</b><span>' + note + '</span></span></span></button>';
+    return '<button type="button" class="p ' + to + '" data-p="' + i + '" data-go="' + to.split(" ")[0] + '"><span class="in"><span class="art">' + art + '</span><span class="lb"><b>' + name + '</b><span>' + note.replace(/\d+/g, "<i>$&</i>") + '</span></span></span></button>';
   }
   function homeHtml() {
     var left = fresh().filter(function (it) { return lastOf(it) === null; }).length, wrong = solved(true).length, any = solved().length, s = set4(), rest = open4(s).length, r = rockNow();

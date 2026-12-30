@@ -36,6 +36,7 @@ input::-webkit-search-cancel-button{-webkit-appearance:none}
 .cat .c-edge{fill:#fff;stroke:var(--ink);stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}
 .blink .c-shut{visibility:visible}.blink .c-eye,.blink .c-pupil,.blink .c-lid{visibility:hidden}
 /* 正解。腕を振り抜いて、豆腐が切れる */
+.cut .c-tw{visibility:hidden}.ready .c-tw{visibility:visible}
 .cut .c-arm{transform:rotate(-60deg)}.cut .c-spa,.cut .c-edge{visibility:visible}
 .cut .c-l{transform:translate(-20px,1px) rotate(-7deg)}.cut .c-r{transform:translate(20px,1px) rotate(7deg)}
 /* 不正解。切れずに、ぽすっと跳ね返る */
@@ -68,8 +69,8 @@ input::-webkit-search-cancel-button{-webkit-appearance:none}
 #home{flex:1;display:flex;min-height:600px;max-height:1300px;padding:12px;width:100%;max-width:900px;margin:auto}
 .page{position:relative;flex:1;transition:transform .2s cubic-bezier(.6,0,.9,.5),opacity .1s .1s}
 .page.zoom{opacity:0}
-.p{position:absolute;inset:0;width:100%;height:100%;background:#fff}
-.p .in{position:absolute;display:block;overflow:hidden}
+.p{position:absolute;background:#fff}
+.p .in{position:absolute;inset:0;display:block;overflow:hidden}
 .frames{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .frames polygon{fill:none;stroke:var(--ink);stroke-width:5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .frames .on{stroke:var(--blue);stroke-width:9}
@@ -92,7 +93,7 @@ input::-webkit-search-cancel-button{-webkit-appearance:none}
 .p.find,.p.find .in{background:var(--ink);color:#fff}
 .lb{position:absolute;z-index:1;top:10%;right:7%;display:flex;flex-direction:row-reverse;align-items:flex-start;gap:6px;font:400 clamp(15px,3.85vw,28px)/1.2 var(--mincho)}
 .lb b{writing-mode:vertical-rl;font:400 clamp(26px,6.95vw,56px)/1.1 var(--pop)}
-.lb>span{writing-mode:vertical-rl;text-combine-upright:digits 2;margin-top:4px}
+.lb>span{writing-mode:vertical-rl;margin-top:4px}.lb i{font-style:normal;-webkit-text-combine:horizontal;text-combine-upright:all}
 .p.review .lb{padding:8px 5px;background:#fff;border:3px solid var(--ink)}
 .art{position:absolute;left:0;right:0;bottom:0}
 .new .art{left:0;width:72%;bottom:7%}
