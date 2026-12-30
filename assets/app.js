@@ -302,7 +302,7 @@
   function redress() {
     if (view.v === "gifts") { var top = window.pageYOffset, was = document.activeElement && document.activeElement.getAttribute("data-put"); render(); window.scrollTo(0, top); if (was !== null) { var b = $('[data-put="' + was + '"]'); if (b) b.focus({ preventScroll: true }); } go($("#stage")); return; }
     var k = $(".koma"), o = BY_ID[view.id];
-    if (k && o) { k.querySelector("svg.cat").outerHTML = komaCat(isCorrect(o, view.c)); go(k); }
+    if (k && o) { k.classList.remove("come"); k.querySelector("svg.cat").outerHTML = komaCat(isCorrect(o, view.c)); go(k); }
     if ($(".won")) $(".wons").innerHTML = wonHtml(view.won || []);
     var c = $(".face"); if (c) c.innerHTML = faceCat();
   }
@@ -347,7 +347,7 @@
     var f = o.fit || look(), vb = o.vb || "0 0 400 340", p = o.parts || WHOLE, b, k = DRESS.tall[f.chop];
     if (k && p.length === 1 && p[0] === "tofu" && !o.fit) { b = vb.split(" ").map(Number); vb = [b[0] - b[2] * (k - 1) / 2, b[1] - b[3] * (k - 1), b[2] * k, b[3] * k].map(function (x) { return +x.toFixed(1); }).join(" "); }
     return '<svg class="cat ' + (o.cls || "") + (f.coat === "kuro" ? " kuro" : "") + (f.chop ? " ch-" + f.chop : "") + '" viewBox="' + vb + '" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">' + (o.fx || "") +
-      p.map(function (n) { return PART[n](f); }).join("") + '</svg>';
+      '<g class="c-all">' + p.map(function (n) { return PART[n](f); }).join("") + '</g></svg>';
   }
   /* 漫画の効果。rays は集中線、burst は火花で、どちらも猫の絵の中の x,y を中心に描く。毎回同じ形になるよう、乱数は自前で作る */
   function dice(n) { return function () { n = (n * 16807) % 2147483647; return n / 2147483647; }; }
@@ -364,7 +364,7 @@
     for (var i = 0; i < n * 2; i++) { var a = Math.PI * (i + (r() - .5) * .5) / n, k = i % 2 ? q * (.5 + r() * .1) : q * (.86 + r() * .34); d.push((Math.cos(a) * k * 1.12).toFixed(1) + " " + (Math.sin(a) * k).toFixed(1)); }
     return '<g transform="translate(' + x + ' ' + y + ')"><path class="burst" d="M' + d.join("L") + 'Z"/></g>';
   }
-  /* 動きは style.css の .go にある。振りかぶってから決まるまで約0.4秒。付け直すと、もう一度動く */
+  /* 動きは style.css の .go にある。下地の色や明るさは動かさない（目が疲れるため）。振りかぶってから決まるまで約0.4秒。付け直すと、もう一度動く */
   function go(el) { if (!el || calm) return; el.classList.remove("go"); void el.getBoundingClientRect(); el.classList.add("go"); }
   /* 目が指やマウスを追う */
   var eye = 0, at = null;
@@ -419,7 +419,7 @@
     review: function () { return cat({ parts: ["tail", "body", "head", "face"], vb: "214 4 180 230", cls: "turned" }); },
     find: function () { return cat({ parts: ["head", "face"], vb: "240 56 106 36" }); }
   };
-  function pow() { var b = $(".big"); if (b) { b.classList.remove("ready"); go(b); } }
+  function pow() { var b = $(".big"); if (b) { b.classList.toggle("born", b.classList.contains("ready")); b.classList.remove("ready"); go(b); } }
   function homeReady() {
     cut();
     if (!seen && !calm) setTimeout(pow, 520);
@@ -629,7 +629,7 @@
   }
   function questionHtml(it, chosen, read) {
     var done = typeof chosen === "number", ok = done && isCorrect(it, chosen);
-    return bar(read ? "" : stepsHtml()) + '<article data-id="' + esc(it.id) + '"' + (it.exp.full ? ' class="up"' : '') + '><div class="askp"><div class="bub" tabindex="-1">' + (it.stem ? '<p class="stem">' + esc(it.stem) + '</p>' : '') + '<p class="ask">' + esc(it.question) + '</p></div>' +
+    return bar(read ? "" : stepsHtml()) + '<article data-id="' + esc(it.id) + '"' + ' class="' + (it.exp.full ? "up" : "") + (done ? " did" : "") + '"><div class="askp"><div class="bub" tabindex="-1">' + (it.stem ? '<p class="stem">' + esc(it.stem) + '</p>' : '') + '<p class="ask">' + esc(it.question) + '</p></div>' +
       '<svg class="tail" viewBox="0 0 40 34" aria-hidden="true"><path d="M4 0C8 12 18 24 36 32C29 21 27 11 28 0"/></svg><div class="face">' + faceCat() + '</div></div><ul class="opts">' +
       it.options.map(function (o, i) {
         var right = done && i === it.answer, wrong = done && !right && i === chosen;
@@ -656,13 +656,13 @@
     var k = $(".koma");
     $("#verdict").focus({ preventScroll: true });
     if (k.scrollIntoView) k.scrollIntoView({ block: "center" });
-    go(k);
+    k.classList.add("come"); go(k);
   }
 
   /* ---- セットの終わり ---- */
   function doneHtml() {
     var s = set4(), list = s.ids.map(function (id) { return BY_ID[id]; }), ok = s.ids.filter(function (id) { return s.a[id].o; }).length, miss = s.ids.length - ok, left = returned().length + solved(true).length;
-    return (perfect(s) ? bar() + '<h2 class="sr">全問正解</h2><button type="button" class="kawara" data-kawara aria-label="もう一度、瓦を割る">' + cat({ parts: TILES, fx: rays(150, 214, 92, 3, 176), cls: "smash" }) + '<span class="bari" aria-hidden="true">バリーン</span><span class="cry" aria-hidden="true">全問正解</span></button>' :
+    return (perfect(s) ? bar() + '<h2 class="sr">全問正解</h2><button type="button" class="kawara" data-kawara aria-label="もう一度、瓦を割る">' + cat({ parts: TILES, fx: rays(150, 214, 92, 3, 176), cls: "smash" }) + '<span class="bari" aria-hidden="true">バリーン</span><span class="cry" aria-hidden="true"><span>全問正解</span></span></button>' :
       head("done", s.ids.length + '問中' + ok + '問正解', '<span class="tofus">' + s.ids.map(function (id) { return cat({ parts: ["tofu"], vb: "6 170 220 96", cls: s.a[id].o ? "cut" : "whole" }); }).join("") + '</span>')) +
       (backend ? '<section class="rates" id="total" aria-label="正答率">' + doneRates() + '</section>' : '') + nearHtml() +
       (s.redo ? left ? act("data-redo", "続けて復習する") : act("data-any", "ランダムに解く") : act("data-more4", "次の" + SET + "問")) +
@@ -936,7 +936,7 @@
     else if (has("cont")) open({ v: "ask", id: open4(set4())[0], q: ids4(fresh()) });
     else if (has("choice")) answer(Number(get("choice")));
     else if (has("next")) { replace({ v: "ask", id: open4(set4())[0], q: v.q }); window.scrollTo(0, 0); }
-    else if (has("fin")) { replace({ v: "done", q: v.q }); window.scrollTo(0, 0); go($(".kawara,.tofus")); }
+    else if (has("fin")) { replace({ v: "done", q: v.q }); window.scrollTo(0, 0); var w = $(".kawara,.tofus"); w.classList.add("come"); go(w); }
     else if (has("kawara")) go(b);
     else if (has("any")) start(null, null, "rand", v.v === "done");
     else if (has("more4")) start(null, v.q || ids4(fresh()), set4().rand ? "rand" : "", true);
