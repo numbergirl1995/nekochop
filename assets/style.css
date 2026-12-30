@@ -250,6 +250,21 @@ input::-webkit-search-cancel-button{-webkit-appearance:none}
 .refs a{display:inline-block;padding:3px 0;margin-left:7px;color:var(--blue);text-underline-offset:3px;white-space:nowrap}
 .meta{margin-top:14px;font-size:14px}
 .reply>.act{margin:0}
+/* 長い解説（exp.full） */
+.stem{white-space:pre-line}.up .opt>i{text-transform:uppercase}
+.ttl p+p{font-size:14px}
+.rich>*+*{margin-top:12px}.rich h4{margin:18px 0 0;font-weight:700}
+.exp .rich ol{counter-reset:n}.exp .rich ol>li{padding-left:26px}.exp .rich ol>li::before{counter-increment:n;content:counter(n);position:absolute;left:0;font-weight:700}
+.bias{display:inline-block;margin:3px 6px 0 0;padding:0 8px;border:2px solid var(--ink);font-size:13px;line-height:1.6}
+.tb{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.exp .tb table{margin:0;font-size:14px;border:2px solid var(--ink)}.exp .tb td,.exp .tb th,.exp .tb td:first-child{width:auto;padding:8px 10px;border:1px solid var(--ink);vertical-align:top;text-align:left}
+.tb th{background:var(--spot);font-weight:700}.tb .c3{min-width:620px}.tb .c4{min-width:680px}.tb .c5{min-width:740px}.tb .c6{min-width:800px}
+.fg{margin:18px 0 0}.fg .tb{border:2px solid var(--ink)}.fg svg{display:block;width:100%;min-width:660px;height:auto}.fg figcaption{margin-top:8px;font-size:14px}
+.ev a,.pico summary{display:inline-block;font-size:14px;color:var(--blue);text-underline-offset:3px;white-space:nowrap}
+.pico summary{min-height:36px;padding:6px 0;text-decoration:underline;cursor:pointer;list-style:none}.pico summary::-webkit-details-marker{display:none}
+.more .pico summary::after{content:none}.more .pico summary{font-family:inherit;line-height:1.6}
+.exp .ev .pr td{width:auto;padding:0;border:0}.pico dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0 0 12px;padding:10px 12px;border:2px solid var(--ink);font-size:14px}.pico dt{font-weight:700}.pico dd{margin:0}
+.refs .u{display:inline;margin:0;padding:0;white-space:normal;overflow-wrap:anywhere}
 
 /* 全問正解。ためてから瓦を5枚割る。割れるのは0.57秒、決まるのは約1秒。.k と .b の置き場所は tools/make_chop.py が出す */
 .kawara{position:relative;display:block;width:100%;height:clamp(330px,96vw,500px);margin:0 0 18px;border:5px solid var(--ink);background:var(--spot);overflow:hidden}

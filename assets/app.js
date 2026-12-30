@@ -529,15 +529,45 @@
     (MARKS[it.id] || it.exp.mark || []).forEach(function (m) { t = t.split(esc(m)).join('<b class="hl">' + esc(m) + '</b>'); });
     return t;
   }
+  /* 長い解説。GIM Boards から引き継いだ問題は、元の解説を exp.full にそのまま持つ。
+     題名と要約の行は答えの手がかりになるので、解答した後にだけ出す。使える印は RICH にあるものだけで、ほかは捨てる */
+  var RICH = /<(?!\/?(?:p|b|table|thead|tbody|tr|th|td|ul|ol|li|h4|div|span)>|br>|span class="bias">)[^>]*>/g;
+  function rich(h) {
+    return String(h || "").replace(RICH, "").replace(/<table>([\s\S]*?)<\/table>/g, function (m, t) {      // 列の多い表は、表の中だけを横に動かす
+      return '<div class="tb" tabindex="0"><table class="c' + Math.min(6, (t.split("</tr>")[0].match(/<t[hd]>/g) || []).length) + '">' + t + '</table></div>';
+    });
+  }
+  function rich1(t) { return '<li>' + rich(t) + '</li>'; }
+  function picoHtml(p) {
+    return '<details class="pico"><summary>PICO</summary><dl>' + [["P", p.p], ["I", p.i], ["C", p.c], ["O", p.o], ["NNT", p.nnt], ["批判的吟味", p.caveat]].map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + rich(x[1]) + '</dd>'; }).join("") + '</dl></details>';
+  }
+  function linked1(t) {                    // 文献の文の中のPMID、DOI、アドレスを、その場でリンクにする
+    var a = function (u, x, c) { return '<a' + (c ? ' class="u"' : '') + ' href="' + u + '" target="_blank" rel="noopener">' + x + '</a>'; };
+    return '<li>' + esc(t).replace(/PMID\s*(\d{6,9})|((?:doi:\s*|DOI\s+))(10\.\d{4,}\/[\w.()\/:;-]*[\w\/])|(https:\/\/[\w.\/-]*[\w\/])/g, function (m, p, d, doi, u) {
+      return p ? a("https://pubmed.ncbi.nlm.nih.gov/" + p + "/", m, 1) : doi ? d + a("https://doi.org/" + doi, doi, 1) : a(u, u, 1);
+    }) + '</li>';
+  }
+  function fullHtml(it) {
+    var e = it.exp, f = e.full;
+    return '<section class="ttl"><p><b>' + esc(f.title) + '</b></p><p>' + esc(f.meta) + '</p></section>' +
+      '<section><h3>考え方</h3><div class="rich">' + rich(f.core) + '</div>' + f.fig.map(function (g) { return '<figure class="fg"><div class="tb" tabindex="0">' + g.svg.replace(/<(?!\/?(?:svg|rect|text|tspan|line|circle|polygon|path|g)\b)[^>]*>/g, "") + '</div><figcaption>' + rich(g.cap) + '</figcaption></figure>'; }).join("") +
+      (f.evidence.length ? '<table class="ev"><thead class="sr"><tr><th scope="col">文献</th><th scope="col">要点</th></tr></thead><tbody>' + f.evidence.map(function (r) {
+        return '<tr><td><span class="src">' + rich(r.src) + '</span> <a href="https://pubmed.ncbi.nlm.nih.gov/' + esc(r.pmid) + '/" target="_blank" rel="noopener">PMID ' + esc(r.pmid) + '</a></td><td>' + rich(r.point) + '</td></tr>' + (r.pico ? '<tr class="pr"><td colspan="2">' + picoHtml(r.pico) + '</td></tr>' : '');
+      }).join("") + '</tbody></table>' : '') + '</section>' +
+      '<section><h3>選択肢</h3><div class="rich">' + rich(f.distractors) + '</div></section>' +
+      '<section><h3>ガイドライン</h3><ul>' + f.guideline.map(rich1).join("") + '</ul></section>' +
+      (f.points.length ? '<section><h3>要点</h3><ul>' + f.points.map(rich1).join("") + '</ul></section>' : '') +
+      '<section class="refs"><h3>文献</h3><ol>' + e.refs.map(function (r) { return linked1(r.t); }).join("") + '</ol></section>';
+  }
   function expHtml(it) {
     var e = it.exp;
     return (it.status === "要確認" ? '<p class="flag"><b>確認中の問題です。</b>' + esc(it.flag) + '</p>' : '') +
       '<section class="why"><h2 class="sr">解説</h2><p>' + marked(it) + '</p></section>' +
-      '<details class="more"' + (store.get("more") ? ' open' : '') + '><summary>くわしく</summary><div class="exp">' +
+      '<details class="more"' + (store.get("more") ? ' open' : '') + '><summary>くわしく</summary><div class="exp">' + (e.full ? fullHtml(it) :
       '<section><h3>考え方</h3><ul>' + e.thinking.map(li).join("") + '</ul>' + evidenceHtml(e.evidence) + '</section>' +
       '<section><h3>選択肢</h3><ul class="plain">' + e.options.map(function (t, i) { return optionExp(t, i, it); }).join("") + '</ul></section>' +
       '<section><h3>要点</h3><ul>' + e.points.map(li).join("") + '</ul>' + (e.note ? '<p class="note">補足：' + esc(e.note) + '</p>' : '') + '</section>' +
-      '<section class="refs"><h3>文献</h3><ol>' + e.refs.map(refHtml).join("") + '</ol></section>' +
+      '<section class="refs"><h3>文献</h3><ol>' + e.refs.map(refHtml).join("") + '</ol></section>') +
       '<p class="meta">' + esc(it.id) + '　' + esc(fieldOf(it)) + '</p></div></details>';
   }
 
@@ -553,7 +583,7 @@
   function questionHtml(it, chosen, read) {
     var done = typeof chosen === "number", ok = done && isCorrect(it, chosen);
     var rock = view.rock;
-    return bar(read ? "" : rock ? '<strong class="who" data-who="' + esc(it.id) + '">' + whoBroke(it, 1) + '</strong>' : stepsHtml()) + '<article data-id="' + esc(it.id) + '"' + (rock ? ' class="rq"' : '') + '><div class="askp"><div class="bub" tabindex="-1">' + (it.stem ? '<p class="stem">' + esc(it.stem) + '</p>' : '') + '<p class="ask">' + esc(it.question) + '</p></div>' +
+    return bar(read ? "" : rock ? '<strong class="who" data-who="' + esc(it.id) + '">' + whoBroke(it, 1) + '</strong>' : stepsHtml()) + '<article data-id="' + esc(it.id) + '"' + (rock ? ' class="rq"' : it.exp.full ? ' class="up"' : '') + '><div class="askp"><div class="bub" tabindex="-1">' + (it.stem ? '<p class="stem">' + esc(it.stem) + '</p>' : '') + '<p class="ask">' + esc(it.question) + '</p></div>' +
       (rock && !done ? rockSvg(rock.k) : '') + '<svg class="tail" viewBox="0 0 40 34" aria-hidden="true"><path d="M4 0C8 12 18 24 36 32C29 21 27 11 28 0"/></svg><div class="face">' + cat({ parts: ["body", "head", "face"], vb: "208 2 172 126" }) + '</div></div><ul class="opts">' +
       it.options.map(function (o, i) {
         var right = done && i === it.answer, wrong = done && !right && i === chosen;
