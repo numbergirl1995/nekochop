@@ -606,15 +606,28 @@
       (f.points.length ? '<section><h3>要点</h3><ul>' + f.points.map(rich1).join("") + '</ul></section>' : '') +
       '<section class="refs"><h3>文献</h3><ol>' + e.refs.map(function (r) { return linked1(r.t); }).join("") + '</ol></section>';
   }
+  /* 短い解説の図と表（exp.vis）。解説の書き出しのすぐ下に、たたまずに出す。
+     表は {kind:"table", cap, head, rows, hit}。升目は文字か、行に分けた文字の並び。hit は正答の升目 [行, 列]
+     図は {kind:"fig", cap, alt, svg}。refs は、図表のためだけに足した文献で、文献の並びの最後に出す */
+  function visOf(it) { return Array.isArray(it.exp.vis) ? it.exp.vis : []; }
+  function visHtml(it) {
+    function cell(c) { return [].concat(c).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join(""); }
+    return visOf(it).map(function (v) {
+      return '<figure class="vis"><figcaption>' + esc(v.cap) + '</figcaption>' + (v.kind === "table" ?
+        '<table class="n' + v.head.length + '"><thead><tr>' + v.head.map(function (c) { return String(c) ? '<th scope="col">' + cell(c) + '</th>' : '<td></td>'; }).join("") + '</tr></thead><tbody>' +
+        v.rows.map(function (r, i) { return '<tr>' + r.map(function (c, j) { return j ? '<td' + (v.hit && v.hit[0] === i && v.hit[1] === j ? ' class="hit"' : '') + '>' + cell(c) + '</td>' : '<th scope="row">' + cell(c) + '</th>'; }).join("") + '</tr>'; }).join("") + '</tbody></table>' :
+        '<div role="img" aria-label="' + esc(v.alt) + '">' + String(v.svg).replace(/<(?!\/?(?:svg|rect|text|line|circle|polygon|path|g)\b)[^>]*>/g, "") + '</div>') + '</figure>';
+    }).join("");
+  }
   function expHtml(it) {
     var e = it.exp;
     return (it.status === "要確認" ? '<p class="flag"><b>確認中の問題です。</b>' + esc(it.flag) + '</p>' : '') +
-      '<section class="why"><h2 class="sr">解説</h2><p>' + marked(it) + '</p></section>' +
+      '<section class="why"><h2 class="sr">解説</h2><p>' + marked(it) + '</p></section>' + visHtml(it) +
       '<details class="more"' + (store.get("more") ? ' open' : '') + '><summary>くわしく</summary><div class="exp">' + (e.full ? fullHtml(it) :
       '<section><h3>考え方</h3><ul>' + e.thinking.map(li).join("") + '</ul>' + evidenceHtml(e.evidence) + '</section>' +
       '<section><h3>選択肢</h3><ul class="plain">' + e.options.map(function (t, i) { return optionExp(t, i, it); }).join("") + '</ul></section>' +
       '<section><h3>要点</h3><ul>' + e.points.map(li).join("") + '</ul>' + (e.note ? '<p class="note">補足：' + esc(e.note) + '</p>' : '') + '</section>' +
-      '<section class="refs"><h3>文献</h3><ol>' + e.refs.map(refHtml).join("") + '</ol></section>') +
+      '<section class="refs"><h3>文献</h3><ol>' + e.refs.concat.apply(e.refs, visOf(it).map(function (v) { return v.refs || []; })).map(refHtml).join("") + '</ol></section>') +
       '<p class="meta">' + esc(it.id) + '　' + esc(fieldOf(it)) + '</p></div></details>';
   }
 

@@ -228,6 +228,14 @@ article:not(.did) :is(.askp,.opts){animation:cutin .12s steps(3)}
 .hl{font-weight:700;background:linear-gradient(transparent 56%,var(--spot) 0);-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .flag{padding:12px 16px;margin:12px 0 0;border:3px solid var(--ink);background:var(--spot);font-size:15px}.flag b{display:block}
 
+/* 短い解説の図と表（exp.vis） */
+.vis{margin:0 0 24px}.vis figcaption{margin-bottom:9px;font-size:15px;font-weight:700;line-height:1.5}
+.vis svg{display:block;width:100%;max-width:480px;height:auto;background:#fff}
+.vis table{width:100%;max-width:560px;border:3px solid var(--ink);border-collapse:collapse;table-layout:fixed;background:#fff;font-size:14px;line-height:1.5}
+.vis th,.vis td{padding:9px 7px;border:1px solid var(--ink);text-align:left;vertical-align:top;font-weight:400}.vis span{display:block}.vis td span+span{margin-top:5px}
+.vis thead th{background:var(--ink);color:#fff;border-color:var(--ink)}.vis thead th+th{border-left-color:#fff}.vis tbody th{background:#efefef;font-weight:700}.vis .hit{background:var(--spot)}.vis .hit span:first-child{font-weight:700}
+.vis .n2 :is(th,td):first-child{width:50%}.vis .n3 :is(th,td):first-child{width:25%}.vis .n4 :is(th,td):first-child{width:22%}
+@media(min-width:600px){.vis table{font-size:16px}}
 /* くわしく */
 .more{margin:0 0 18px;border:solid var(--ink);border-width:4px 0;background:#fff}
 .more summary{display:flex;align-items:center;justify-content:space-between;min-height:60px;padding:0 2px;cursor:pointer;font:400 22px/1 var(--pop);list-style:none}
