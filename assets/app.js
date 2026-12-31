@@ -12,7 +12,7 @@
   app.insertAdjacentHTML("beforebegin", '<svg class="defs" width="0" height="0" aria-hidden="true"><defs><pattern id="tn" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 0h0M5 0h0M0 5h0M5 5h0M2.5 2.5h0" fill="none" stroke="#101010" stroke-width="1.9" stroke-linecap="round"/></pattern></defs></svg>');
   var ITEMS = [], BY_ID = {}, FIELDS = {}, MARKS = {};
   var DEMO = window.NEKO_DEMO || {};    // 見本でだけ使う
-  var view = { v: "home" };   // home | new | review | find | ask 問題 | read 読み返し | done セットの終わり | gifts 着せ替え
+  var view = { v: "home" };   // home | new | review | find | ask 問題 | read 読み返し | done セットの終わり | gifts 着せ替え | about と road 案内 | talks 質問と返信
   var stats = {};             // 問題ID → { n, correct, by: 選択肢ごとの人数 } | "wait" | "fail"
   var calm = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
@@ -79,7 +79,9 @@
       save: function (id, data, n) { return rpc("save_record", { p_id: id, p_data: data, p_n: n }); },
       load: function (id) { return rpc("load_record", { p_id: id }); },
       drop: function (id) { return rpc("drop_record", { p_id: id }); },
-      visit: function (first, prev) { return rpc("count_visit", { p_first: first, p_prev: prev }); }
+      visit: function (first, prev) { return rpc("count_visit", { p_first: first, p_prev: prev }); },
+      ask: function (q, rev, kind, body, device) { return rpc("send_question", { p_question_id: q, p_rev: rev, p_kind: kind, p_body: body, p_device: device }); },
+      asked: function (device) { return rpc("my_questions", { p_device: device }); }
     };
   }
   var backend = window.NEKO_BACKEND || supabaseBackend(window.NEKO_CONFIG);
@@ -404,7 +406,7 @@
   }
   function homeHtml() {
     var left = fresh().filter(function (it) { return lastOf(it) === null; }).length, back1 = returned().length, wrong = solved(true).length, any = solved().length, s = set4(), rest = open4(s).length, n = soon(), mine = got(), isNew = mine.length > fit().seen, g = isNew ? mine[mine.length - 1] : n && n.g;
-    return '<div id="home"><div class="page' + (seen || calm ? "" : " slam") + '">' +
+    return '<div id="home"><nav class="nav" aria-label="案内"><button type="button" data-to="about">ねこちょっぷとは</button><span id="nr" role="status">' + markHtml() + '</span></nav><div class="page' + (seen || calm ? "" : " slam") + '">' +
       '<section class="p big' + (seen || calm ? "" : " ready") + '" data-p="0"><div class="in">' + '<button type="button" id="cat" aria-label="猫">' + cat({ cls: "cut", fx: burst(116, 222, 13, 7, 128) }) + '</button>' +
       '<h1>ねこちょっぷ</h1><p class="say">一問一ちょっぷ</p>' +
       (rest && rest < s.ids.length ? '<button type="button" class="cont" data-cont>続きから<b>' + (s.ids.length - rest + 1) + '/' + s.ids.length + '</b></button>' : '') + '</div></section>' +
@@ -413,7 +415,7 @@
       panel(2, "review", "復習", back1 ? back1 + "問戻った" : wrong ? "間違い" + wrong + "問" : any ? "間違いなし" : "まだ0問", ART.review()) +
       panel(3, "find", "検索", ITEMS.length + "問", ART.find()) +
       panel(4, "gifts" + (isNew ? " on" : ""), "着せ替え", isNew ? "もらった" : n ? "あと" + n.left + "問" : "そろった", g ? giftArt(g[1], g[2], isNew ? "" : "dark") : cat({ parts: ["body", "head", "face"], vb: "214 2 160 132" })) +
-      '<svg class="frames" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>';
+      '<svg class="frames" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg></div><nav class="nav foot" aria-label="このサイトの予定"><button type="button" data-to="road">今後のロードマップ</button></nav></div>';
   }
   var ART = {
     review: function () { return cat({ parts: ["tail", "body", "head", "face"], vb: "214 4 180 230", cls: "turned" }); },
@@ -437,6 +439,62 @@
     var s = shape[p.getAttribute("data-p")], mid = function (k) { return s.reduce(function (a, b) { return a + b[k]; }, 0) / s.length; }, g = $(".page");
     g.style.transformOrigin = mid(0) + "% " + mid(1) + "%"; g.style.transform = "scale(2.4)"; g.classList.add("zoom");
     return wait(190);
+  }
+
+  /* ---- 案内 ---- */
+  /* 言葉を変えるときは、ここだけ。見出しに新しい字を使ったら tools/fonts.sh も流す（「// 本文」の行は端末の書体で出すので、書体に入れない）。** で挟んだ所に印が付く。見出しは | の所で折る。
+     {n} は問題の数、{f} は分野の数。どちらも載っている問題から数える */
+  var ABOUT = {
+    lead: "指導医が挑戦しつづける|ための問題集",
+    open: [
+      "世の中の問題集の多くは、研修医や、専門医試験を受ける人に向けたものです。指導医になると、問題を解く機会はなかなかありません。",      // 本文
+      "ねこちょっぷは、家庭医療専門医と総合診療専門医の指導医が、**生涯学習に使える問題集**です。知識をアップデートしながら、**学ぶ楽しさ**をまた味わってください。"      // 本文
+    ],
+    wide: ["病棟も、外来も、|訪問診療も。",
+      "場面は、あえて広くとりました。働く場所に縛られず、自由に学べます。",      // 本文
+      "ふだん診ない領域や、苦手なところにも触れて、知識の幅を広げてください。少し背伸びをする、**ストレッチゾーン**です。"      // 本文
+    ],
+    both: ["若手と一緒に。",
+      "若手に負けないように、自分の知識を磨く。そして、若手と一緒に学びつづける。",      // 本文
+      "ねこちょっぷは、そんな場をめざします。学習の教材としても使ってください。"      // 本文
+    ],
+    after: "続けるための工夫",
+    tools: [["review", "振り返る",
+      "間違えた問題は「復習」に残ります。あとから解き直せます。"],      // 本文
+      ["find", "探す",
+      "言葉や分野から、解きたい問題を探せます。"],      // 本文
+      ["rate", "比べる",
+      "ほかの医師がどこで間違え、自分がどこに引っかかったかを、正答率で見比べられます。"],      // 本文
+      ["cat", "猫が変わる",
+      "解いた問題の数に応じて、猫の見た目やちょっぷの動きを変えられます。"]]      // 本文
+  };
+  var ROAD = [
+    ["問題を増やす",
+      "1000問を超える問題集をめざして、随時追加します。いまは{n}問です。"],      // 本文
+    ["疾患ごとに選ぶ",
+      "疾患から問題を選び、学びたい範囲を重点的に解けるようにします。"],      // 本文
+    ["実力を証明する試験を作る",
+      "簡単には受からない、挑戦する価値のある試験です。合格が、そのまま実力の証明になるものをめざします。"]      // 本文
+  ];
+  function told(t) { return '<p>' + esc(t).replace("{n}", ITEMS.length).replace(/\*\*(.+?)\*\*/g, '<b class="hl">$1</b>') + '</p>'; }
+  function folded(t) { return t.split("|").map(function (x) { return '<span class="ib">' + esc(x) + '</span>'; }).join(""); }
+  function slope(cls, d) { return '<svg class="slope ' + cls + '" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '"/></svg>'; }
+  function aboutHtml() {
+    var f = {}, stand = ["tail", "body", "held", "head", "face", "arm"]; ITEMS.forEach(function (it) { f[fieldOf(it)] = 1; });
+    var ART2 = {
+      review: ART.review(), find: ART.find(),
+      rate: '<svg class="bars" viewBox="0 0 120 92" aria-hidden="true">' + [[34, 0], [104, 1], [18, 0], [58, 0]].map(function (b, i) { return '<rect x="2" y="' + (3 + i * 23) + '" width="' + b[0] + '" height="17"' + (b[1] ? ' class="top1"' : '') + '/>'; }).join("") + '</svg>',
+      cat: giftArt("coat", "buchi", "dark")
+    };
+    return '<header class="hd h-about"><span class="art">' + cat({ cls: "cut", parts: ["floor", "tail", "body", "held", "head", "face", "table", "tofu", "arm"] }) + '</span><svg class="edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="w" d="M-1 100L101 88V101H-1Z"/><path d="M0 98.4L100 86.4V88.4L0 100.4Z"/></svg><button type="button" class="back" id="back">戻る</button><h2><span>ねこちょっぷ</span><span>とは</span></h2></header>' +
+      '<section class="open1"><p class="lead">' + folded(ABOUT.lead) + '</p>' + ABOUT.open.map(told).join("") + '</section>' +
+      '<section class="wide1">' + slope("up", "M0 10V6L100 0V10Z") + '<div><h3>' + folded(ABOUT.wide[0]) + '</h3>' + ABOUT.wide.slice(1).map(told).join("") + '<dl><div><dd>' + ITEMS.length + '</dd><dt>問</dt></div><div><dd>' + Object.keys(f).length + '</dd><dt>分野</dt></div></dl></div>' + slope("down", "M0 0V10L100 4V0Z") + '</section>' +
+      '<section class="both1"><div><h3>' + folded(ABOUT.both[0]) + '</h3>' + ABOUT.both.slice(1).map(told).join("") + '</div><span class="pair" aria-hidden="true">' + cat({ cls: "cut", parts: stand, vb: "190 0 210 322" }) + cat({ cls: "cut", parts: stand, vb: "190 0 210 322" }) + '</span></section>' +
+      '<section class="after1"><h3>' + folded(ABOUT.after) + '</h3><ul>' + ABOUT.tools.map(function (t) { return '<li class="a-' + t[0] + '"><span class="pic">' + ART2[t[0]] + '</span><div><h4>' + t[1] + '</h4>' + told(t[2]) + '</div></li>'; }).join("") + '</ul></section>' +
+      act("data-any", "ランダムに解く") + sure('to="road"', "今後のロードマップ");
+  }
+  function roadHtml() {
+    return head("road", "今後の<br>ロードマップ", cat({ parts: ["tofu"], vb: "30 176 172 96" })) + '<ol class="road">' + ROAD.map(function (r) { return '<li><h3>' + r[0] + '</h3>' + told(r[1]) + '</li>'; }).join("") + '</ol>';
   }
 
   /* ---- 一覧 ---- */
@@ -467,7 +525,7 @@
       '<p class="tally"><span>' + ITEMS.length + '問中 <b>' + all.length + '</b>問</span>' + ((store.get("days") || []).length ? '<span>解いた日 <b>' + store.get("days").length + '</b>日</span>' : '') + '</p>' +
       '<section class="rates" id="total" aria-label="正答率">' + totalHtml() + '</section>' +
       (n.due.length || n.wrong.length ? act("data-redo", n.due.length ? "戻ってきた問題を解く" : "間違えた問題を解く") : "") +
-      '<div class="tabs">' + (n.due.length ? tab("due", "戻ってきた", n.due.length, f === "due") : "") + tab("wrong", "間違い", n.wrong.length, f === "wrong") + tab("all", "解いた問題", all.length, f === "all") + '</div><ul class="rows">' + rowsHtml(n[f]) + '</ul>';
+      '<div class="tabs">' + (n.due.length ? tab("due", "戻ってきた", n.due.length, f === "due") : "") + tab("wrong", "間違い", n.wrong.length, f === "wrong") + tab("all", "解いた問題", all.length, f === "all") + '</div><ul class="rows">' + rowsHtml(n[f]) + '</ul>' + (canTalk() && store.get("asks") ? sure("to=\"talks\"", "質問と返信") : "");
   }
   function tab(f, name, n, on) { return '<button type="button" data-f="' + f + '" aria-pressed="' + !!on + '"' + (n ? '' : ' disabled') + '>' + name + ' ' + n + '</button>'; }
   function totalHtml() {
@@ -588,11 +646,12 @@
   function picoHtml(p) {
     return '<details class="pico"><summary>PICO</summary><dl>' + [["P", p.p], ["I", p.i], ["C", p.c], ["O", p.o], ["NNT", p.nnt], ["批判的吟味", p.caveat]].map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + rich(x[1]) + '</dd>'; }).join("") + '</dl></details>';
   }
-  function linked1(t) {                    // 文献の文の中のPMID、DOI、アドレスを、その場でリンクにする
+  function linked1(t) { return '<li>' + links1(t) + '</li>'; }
+  function links1(t) {                     // 文の中のPMID、DOI、アドレスを、その場でリンクにする
     var a = function (u, x, c) { return '<a' + (c ? ' class="u"' : '') + ' href="' + u + '" target="_blank" rel="noopener">' + x + '</a>'; };
-    return '<li>' + esc(t).replace(/PMID\s*(\d{6,9})|((?:doi:\s*|DOI\s+))(10\.\d{4,}\/[\w.()\/:;-]*[\w\/])|(https:\/\/[\w.\/-]*[\w\/])/g, function (m, p, d, doi, u) {
+    return esc(t).replace(/PMID\s*(\d{6,9})|((?:doi:\s*|DOI\s+))(10\.\d{4,}\/[\w.()\/:;-]*[\w\/])|(https:\/\/[\w.\/-]*[\w\/])/g, function (m, p, d, doi, u) {
       return p ? a("https://pubmed.ncbi.nlm.nih.gov/" + p + "/", m, 1) : doi ? d + a("https://doi.org/" + doi, doi, 1) : a(u, u, 1);
-    }) + '</li>';
+    });
   }
   function fullHtml(it) {
     var e = it.exp, f = e.full;
@@ -631,6 +690,73 @@
       '<p class="meta">' + esc(it.id) + '　' + esc(fieldOf(it)) + '</p></div></details>';
   }
 
+  /* ---- 質問・感想・異議 ---- */
+  /* 解説の下の入力欄。backend.ask で送り、送ったものと返信は backend.asked で読む。backend に ask がなければ出さない。
+     書きかけは drafts に、画面を開いている間だけ残す（端末にも残さない）。送れなかったときも消さない。
+     store の asks: { n: 送った数, seen: 見た返信の時刻の最大, d: 前に使っていた端末の番号 }。送ったことのない端末は、読みにいかない */
+  var TALK = [["question", "質問", "わかりにくかったところ"], ["comment", "感想", "ひとことでも"], ["objection", "異議", "違うと思うところ。根拠の文献があれば、PMIDかURLも"]];
+  var drafts = {}, notes = [], lost = false;
+  function canTalk() { return !!(backend && backend.ask); }
+  function draft(id) { return drafts[id] = drafts[id] || { k: TALK[0][0], t: "", say: "", busy: false, open: false }; }
+  function kindOf(k) { return TALK.filter(function (x) { return x[0] === k; })[0] || TALK[0]; }
+  function noteHtml(x, top) {
+    var d = new Date(x.t * 1000);
+    return '<li>' + (top || '') + '<p class="nt"><b>' + kindOf(x.kind)[1] + '</b>' + (d.getMonth() + 1) + '/' + d.getDate() + '</p><p class="said">' + esc(x.body) + '</p>' +
+      (x.reply ? '<div class="ans"><b>返信</b><p class="said">' + links1(x.reply) + '</p></div>' : '') + '</li>';
+  }
+  function talkHtml(it) {
+    if (!canTalk()) return "";
+    var d = draft(it.id);
+    return '<details class="talk"' + (d.open ? ' open' : '') + '><summary>質問・感想・異議</summary><div class="write"><div class="kinds" role="group" aria-label="種類">' +
+      TALK.map(function (x) { return '<button type="button" data-kind="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' +
+      '<label class="sr" for="talk-t">内容</label><textarea id="talk-t" rows="4" maxlength="1000"></textarea>' +
+      '<div class="out"><p>患者さんの情報は書かないでください。</p><button type="button" data-send>送る</button></div><p class="ksay" id="talk-say" role="status" tabindex="-1"></p><ul class="notes"></ul></div></details>';
+  }
+  function paintTalk(id) {
+    var t = $("#talk-t"), d = draft(id), a = $("article"); if (!t || a.getAttribute("data-id") !== id) return;
+    each("[data-kind]", function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-kind") === d.k); });
+    t.placeholder = kindOf(d.k)[2]; t.readOnly = d.busy; if (t.value !== d.t) t.value = d.t;
+    $("[data-send]").disabled = d.busy || !d.t.trim(); $("#talk-say").textContent = d.say;
+    $(".talk .notes").innerHTML = notes.filter(function (x) { return x.q === id; }).map(function (x) { return noteHtml(x); }).join("");
+  }
+  function sendNote(id) {
+    var it = BY_ID[id], d = draft(id), k = d.k, body = d.t.trim(), sent = false;
+    if (!body || d.busy) return Promise.resolve();
+    d.busy = true; d.say = "送っています"; paintTalk(id);
+    return backend.ask(id, it.rev, k, body, device).then(function (r) {
+      if (!r || !r.ok) { d.say = "少し時間をおいて送ってください。"; return; }
+      var a = store.get("asks") || { n: 0, seen: 0 }; a.n++; store.set("asks", a);
+      if (!notes.some(function (x) { return x.q === id && x.body === body; })) notes.unshift({ t: Math.floor(Date.now() / 1000), q: id, rev: it.rev, kind: k, body: body, reply: null, rt: null });
+      sent = true; d.t = ""; d.say = "送りました。返信はここに出ます。";
+    }, function (e) { d.say = e && e.rejected ? "送れませんでした。" : "つながりません。"; }).then(function () {
+      d.busy = false; paintTalk(id);
+      var s = $("#talk-say"); if (sent && s && view.id === id) s.focus({ preventScroll: true });
+    });
+  }
+  /* 送ったものと返信を読む。force は、記録を呼び戻した後に1回だけ */
+  function loadNotes(force) {
+    var a = store.get("asks"); if (!canTalk() || !backend.asked || !(a || force)) return Promise.resolve();
+    return Promise.all([device].concat(a && a.d || []).map(function (x) { return backend.asked(x); })).then(function (r) {
+      var l = [].concat.apply([], r); lost = false;
+      if (!l.length && !a) return;
+      if (!store.get("asks")) store.set("asks", { n: l.length, seen: 0 });
+      notes = l.concat(notes.filter(function (x) { return !l.some(function (y) { return y.q === x.q && y.body === x.body; }); })).sort(function (x, y) { return y.t - x.t; });
+    }, function () { lost = true; }).then(function () {
+      if (view.v === "home" && $("#nr")) $("#nr").innerHTML = markHtml();
+      else if (view.v === "talks") render();
+      else if (view.id) paintTalk(view.id);
+    });
+  }
+  /* 新しい返信があるときだけ、最初の画面の上の行に小さく出す */
+  function markHtml() { var s = (store.get("asks") || {}).seen || 0, n = notes.filter(function (x) { return x.reply && x.rt > s; }).length; return n ? '<button type="button" data-to="talks">返信' + n + '</button>' : ""; }
+  function talksHtml() {
+    var a = store.get("asks"), top = Math.max.apply(0, [a && a.seen || 0].concat(notes.map(function (x) { return x.rt || 0; })));
+    if (a && top !== a.seen) { a.seen = top; store.set("asks", a); }
+    return head("talks", "質問と返信", "") + (notes.length ? '<ul class="notes all">' + notes.map(function (x) {
+      var it = BY_ID[x.q]; return noteHtml(x, it ? '<button type="button" class="about1" data-see="' + esc(x.q) + '"><span>' + esc(it.stem || it.question) + '</span></button>' : '');
+    }).join("") + '</ul>' : '<p class="none">' + (lost ? "つながりません。" : "読み込み中") + '</p>');
+  }
+
   /* ---- 問題 ---- */
   function stepsHtml() {
     var s = set4() || { ids: [view.id], a: {} }, now = s.ids.indexOf(view.id);
@@ -650,7 +776,7 @@
           (done ? shareHtml(it, i) : '') + '</span>' + (right ? '<em>正答</em>' : wrong ? '<em>あなた</em>' : '') + '</button></li>';
       }).join("") + '</ul>' +
       (done ? '<div class="reply">' + (read ? '' : '<div class="koma ' + (ok ? "ok" : "") + '">' + komaCat(ok) + '<p class="cry" id="verdict" tabindex="-1">' + (ok ? "正解" : "不正解") + '</p></div>' + (view.won ? '<div class="wons">' + wonHtml(view.won) + '</div>' : '')) +
-        (backend ? '<section class="rates" id="rates" aria-label="みんなの正答率" aria-live="polite" data-id="' + esc(it.id) + '">' + everyoneRow(it) + '</section>' : '') + expHtml(it) +
+        (backend ? '<section class="rates" id="rates" aria-label="みんなの正答率" aria-live="polite" data-id="' + esc(it.id) + '">' + everyoneRow(it) + '</section>' : '') + expHtml(it) + talkHtml(it) +
         (read ? act('data-again="' + esc(it.id) + '"', "もう一度解く") : view.solo ? act("data-list", "一覧に戻る") : open4(set4()).length ? act("data-next", "次へ") : act("data-fin", "結果を見る")) + '</div>' : '') + '</article>';
   }
   function komaCat(ok) { return cat({ cls: ok ? "cut" : "boing", fx: rays(150, 200, ok ? 92 : 64, 5, ok ? 176 : 214) }); }
@@ -753,6 +879,7 @@
     store.set("days", union(store.get("days"), m.y)); store.set("since", Math.min(m.z || Infinity, store.get("since") || Date.now()));
     var i = store.get("visit"); if (i && m.w && m.w < i.f) { i.f = m.w; store.set("visit", i); }
     seedLog();
+    var a1 = store.get("asks"); if (a1 && device !== m.d) { a1.d = (a1.d || []).filter(function (x) { return x !== device && x !== m.d; }).concat(device).slice(-3); store.set("asks", a1); }      // 前の番号で送った質問の返信も、続けて読む
     device = m.d; store.set("device", device);          // 端末の番号もそろえ、同じ解答を2人分に数えない
   }
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -783,7 +910,7 @@
           if (!mine(me)) return;
           var before = JSON.stringify(bundle());
           merge(m); store.set("keep", { c: me.c, n: r.n });
-          if (JSON.stringify(bundle()) !== before && ["ask", "read", "done", "find", "keep", "gifts"].indexOf(view.v) < 0) render();
+          if (JSON.stringify(bundle()) !== before && ["ask", "read", "done", "find", "keep", "gifts", "about", "road", "talks"].indexOf(view.v) < 0) render();
           if (!same(bundle(), m)) return push(k, 3);
         });
       });
@@ -800,7 +927,7 @@
       if (!r) { tell("見つかりません"); return; }
       return unseal(k, r.data).then(function (m) {
         merge(m); store.set("keep", { c: c, n: r.n });
-        asked = null;
+        asked = null; loadNotes(true);
         if (view.v === "keep") replace({ v: "keep" });
         return sync().then(function () { tell(solved().length + "問を呼び戻しました"); });
       });
@@ -814,7 +941,7 @@
     tell("消しています");
     return sync().then(function () {
       if (keep.say !== "保存しました") { tell("つながらないので、まだ消していません"); return; }
-      ["first", "last", "at", "sent", "rock", "fit", "set", "session", "log", "days", "since"].forEach(function (k) { store.set(k, null); });
+      ["first", "last", "at", "sent", "rock", "fit", "set", "session", "log", "days", "since", "asks"].forEach(function (k) { store.set(k, null); }); notes = []; drafts = {};
       device = uuid(); store.set("device", device); forget(); seedLast(); seedLog(); keep.say = "この端末から消しました"; render();
     });
   }
@@ -885,7 +1012,8 @@
     if (v.v === "read") return !!BY_ID[v.id] && lastOf(BY_ID[v.id]) !== null;
     if (v.v === "done") return !!set4() && !open4(set4()).length;
     if (v.v === "keep") return keep.on() || !!asked;
-    return ["home", "new", "review", "find", "gifts"].indexOf(v.v) >= 0;
+    if (v.v === "talks") return canTalk() && !!store.get("asks");
+    return ["home", "new", "review", "find", "gifts", "about", "road"].indexOf(v.v) >= 0;
   }
   var trail = [], dead = false;           // history が使えない場所では、trail だけで戻る
   function put(how) { try { history[how]({ neko: view, d: depth }, ""); dead = !history.state || history.state.d !== depth; } catch (e) { dead = true; } }
@@ -913,7 +1041,7 @@
     if (view.v === "gifts" && fit().seen < got().length) { var f0 = fit(); f0.seen = got().length; store.set("fit", f0); later(); }
     document.body.className = "v-" + view.v;
     if (view.v === "home") { app.innerHTML = homeHtml(); homeReady(); return; }
-    app.innerHTML = '<div id="view">' + (view.v === "new" ? newHtml() : view.v === "review" ? reviewHtml() : view.v === "find" ? findHtml() : view.v === "done" ? doneHtml() : view.v === "gifts" ? giftsHtml() : view.v === "keep" ? keepHtml() : questionHtml(it, view.v === "read" ? lastOf(it) : view.c, view.v === "read")) + '</div>';
+    app.innerHTML = '<div id="view">' + (view.v === "new" ? newHtml() : view.v === "review" ? reviewHtml() : view.v === "find" ? findHtml() : view.v === "done" ? doneHtml() : view.v === "gifts" ? giftsHtml() : view.v === "keep" ? keepHtml() : view.v === "about" ? aboutHtml() : view.v === "road" ? roadHtml() : view.v === "talks" ? talksHtml() : questionHtml(it, view.v === "read" ? lastOf(it) : view.c, view.v === "read")) + '</div>';
     if (view.v === "find") paintFind();
     if (view.v === "review" && $("#total")) fillGroup(solved(), "#total", totalHtml);
     if (view.v === "done" && $("#total")) { fillGroup(doneItems(), "#total", doneRates); }
@@ -924,6 +1052,7 @@
     paintBars();
     var h = $("h2,.bub"); if (h && view.v !== "find" && typeof view.c !== "number") { h.tabIndex = -1; h.focus({ preventScroll: true }); }
     var d = $("details.more"); if (d) d.addEventListener("toggle", function () { store.set("more", d.open ? 1 : 0); });
+    var t = $(".talk"); if (t) { paintTalk(it.id); t.addEventListener("toggle", function () { draft(it.id).open = t.open; }); }
   }
   /* セットを始める。swap は、いまの画面と入れ替えるとき（「戻る」で前の問題に戻らないように） */
   function start(first, q, how, swap) {
@@ -939,6 +1068,10 @@
     var has = function (n) { return b.hasAttribute("data-" + n); }, get = function (n) { return b.getAttribute("data-" + n); };
     if (b.id === "back") back();
     else if (b.id === "cat") pow();
+    else if (has("to")) open({ v: get("to") });
+    else if (has("kind")) { draft(v.id).k = get("kind"); draft(v.id).say = ""; paintTalk(v.id); }
+    else if (has("send")) sendNote(v.id);
+    else if (has("see")) { draft(get("see")).open = true; open(lastOf(BY_ID[get("see")]) !== null ? { v: "read", id: get("see") } : { v: "ask", id: get("see"), solo: 1 }); }
     else if (has("gifts")) open({ v: "gifts" });
     else if (has("put")) putOn(get("put"));
     else if (b.id === "stage") go(b);
@@ -970,7 +1103,7 @@
   });
   app.addEventListener("submit", function (ev) { ev.preventDefault(); if (ev.target.id === "call") callBack($("#code-in").value); });
   document.addEventListener("visibilitychange", function () { if (document.hidden) { if (keep.timer) sync(); } else if (kept() && Date.now() - (keep.last || 0) > 6e4) { keep.last = Date.now(); sync(true); } });
-  app.addEventListener("input", function (ev) { if (ev.target.id === "q") { view.q = ev.target.value; put("replaceState"); paintFind(); } });
+  app.addEventListener("input", function (ev) { if (ev.target.id === "q") { view.q = ev.target.value; put("replaceState"); paintFind(); } else if (ev.target.id === "talk-t") { draft(view.id).t = ev.target.value; draft(view.id).say = ""; paintTalk(view.id); } });
   addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || /INPUT|TEXTAREA/.test((e.target.tagName || ""))) return;
     if (view.v === "ask" && typeof view.c !== "number") { var i = LETTERS.indexOf(String(e.key).toLowerCase()), b = i >= 0 && $('[data-choice="' + i + '"]'); if (b) b.click(); }
@@ -993,7 +1126,7 @@
     put("replaceState");
     render();
     if (kept() && keep.on()) { keep.last = Date.now(); sync(true).then(flush); } else flush();
-    visit(old);
+    visit(old); loadNotes(moved1);
   }
   /* ホーム画面に追加して開いたときは、端末の空きが減っても記録を消さないよう頼む（確認の画面が出る端末があるので、ふだんは頼まない） */
   var alone = navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
@@ -1030,6 +1163,7 @@
     return Promise.race([new Promise(function (r) { setTimeout(r, 2500, false); }), fetch(MOVE.to + "/config.js", { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (s) { return s.indexOf(MOVE.to) >= 0; }).catch(function () { return false; })]);
   }
+  var moved1 = false;                      // 前のアドレスから記録を受け取った
   function busy() { app.innerHTML = '<p class="none">引っ越し中</p>'; }
   function print(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return s.length + "-" + h.toString(36); }
   /* 送る。送れなかったら false を返し、画面はふつうに開く */
@@ -1065,7 +1199,7 @@
         return unseal(k, r.data).then(function (x) {
           x = x || {}; var e = x.e || {}, v = e.visit || {};
           if (m.o !== 1) e = { visit: num(v.f) ? { f: num(v.f), l: num(v.l) } : null };
-          merge(m.o === 1 ? x.b : plain(x.b || {}));
+          merge(m.o === 1 ? x.b : plain(x.b || {})); moved1 = true;
           ["set", "more", "visit"].forEach(function (n) { if (store.get(n) === null && e[n]) store.set(n, e[n]); });
           if (m.o === 1 && x.k && !kept()) store.set("keep", x.k);
           mark(1);
